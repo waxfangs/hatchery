@@ -219,7 +219,7 @@ static void draw_list(void)
         int f = g_text_w(T_BIG, shelf[i].name) <= SW - 48 - 24 - 316 ? T_BIG : T_MID;
         int ny = wrap(316, y + 14, SW - 48 - 316, f, on ? CREAM : SOFT, shelf[i].name, f == T_BIG ? 1 : 2);
         if (shelf[i].bins == 1) wrap(316, ny + 2, SW - 48 - 316, T_SMALL, SOFT, shelf[i].text[0], 2);
-        else wrap(316, ny + 2, SW - 48 - 316, T_SMALL, RED, "Its firmware file isn't on the card yet.", 2);
+        else wrap(316, ny + 2, SW - 48 - 316, T_SMALL, RED, shelf[i].bins ? "There's more than one .bin file in its folder." : "Its firmware file isn't on the card yet.", 2);
     }
     /* more above or below */
     if (shelf_n > 3) g_rect(SW - 10, 100 + 600 * top / shelf_n, 4, 600 * 3 / shelf_n, GLOW, .7f);
