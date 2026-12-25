@@ -65,6 +65,68 @@ path = np.zeros_like(im); cv2.fillPoly(path, [np.array([[332*S, 420*S], [362*S, 
 im = np.where(light > 0, light, im) + cv2.GaussianBlur(light, (0, 0), 28)*.8 + cv2.GaussianBlur(path, (0, 0), 8)*.8
 save('firmwares/STOCK/picture.png', im)
 
+def sky(a, b, p=1.): return np.ascontiguousarray(lerp(np.broadcast_to(col(a), xx.shape+(3,)), col(b), np.clip(yy/H, 0, 1)**p))
+def rgb(h, k=1.): return [float(v)*k for v in col(h)]
+def P(x, y): return (int(x*S), int(y*S))
+def line(l, pts, c, w): cv2.polylines(l, [np.array([P(x, y) for x, y in pts], np.int32)], False, c, max(1, int(w*S)), cv2.LINE_AA)
+def lit(im, l, r=12, k=1.1): return im + l*.95 + cv2.GaussianBlur(l, (0, 0), r)*k
+def folder(n):
+    import os; os.makedirs('firmwares/'+n, exist_ok=True); return 'firmwares/'+n+'/picture.png'
+
+# CHOIR: four mouths, held open on one vowel
+im = sky('1a0d1e', '4a1f3a'); l = np.zeros_like(im)
+for k, (x, r) in enumerate(((92, 40), (236, 62), (400, 74), (556, 48))):
+    for j in range(9): cv2.ellipse(l, P(x, 262), (int((r*.62+j*13)*S), int((r+j*19)*S)), 0, 0, 360, rgb(('ffb27a', 'ff8f8a', 'e58fd0', 'ffd08a')[k], .75*(1-j/9)**1.6), 2*S, cv2.LINE_AA)
+    cv2.ellipse(l, P(x, 262), (int(r*.62*S), int(r*S)), 0, 0, 360, rgb('fff0d8'), 4*S, cv2.LINE_AA)
+save(folder('CHOIR'), lit(im, l, 14, .9))
+
+# SOUNDBOX: a small box in the rain, making rings by itself
+im = sky('0b1c22', '1f4a4c', .8); l = np.zeros_like(im)
+for x, y, n in ((320, 372, 9), (130, 420, 4), (520, 432, 5)):
+    for j in range(1, n): cv2.ellipse(l, P(x, y), (int(j*36*S), int(j*10*S)), 0, 0, 360, rgb('9fe8d8', .85*(1-j/n)), 2*S, cv2.LINE_AA)
+for _ in range(16):
+    x, y = rng.uniform(30, 610), rng.uniform(20, 300); cv2.circle(l, P(x, y), int(rng.uniform(3, 8)*S), rgb('ffe2a0', rng.uniform(.35, 1)), -1, cv2.LINE_AA)
+cv2.rectangle(im, P(262, 282), P(378, 372), rgb('0a1518'), -1); cv2.rectangle(l, P(262, 282), P(378, 372), rgb('ffd487'), 3*S, cv2.LINE_AA)
+cv2.circle(l, P(320, 327), 26*S, rgb('ffd487'), 3*S, cv2.LINE_AA); cv2.circle(l, P(320, 327), 8*S, rgb('ffe9b8'), -1, cv2.LINE_AA)
+save(folder('SOUNDBOX'), lit(im, l))
+
+# BIOSWARM: eyes in a night forest
+im = sky('0c1a12', '16321c')
+for d, c in ((0, '12281a'), (1, '0b1a10'), (2, '050d08')):
+    for _ in range(9): x = rng.uniform(-20, 660); w = rng.uniform(8, 16)*(d+1); cv2.fillPoly(im, [np.array([P(x, -5), P(x+w, -5), P(x+w*1.5, 485), P(x-w*.5, 485)], np.int32)], rgb(c), cv2.LINE_AA)
+l = np.zeros_like(im)
+for _ in range(15):
+    x, y, r = rng.uniform(40, 600), rng.uniform(70, 440), rng.uniform(5, 15); c = ('d8ff7a', 'ffd05a', '8affc0')[rng.integers(3)]
+    for q in (-1, 1): cv2.ellipse(l, P(x+q*r*1.5, y), (int(r*S), int(r*.8*S)), 0, 0, 360, rgb(c), -1, cv2.LINE_AA)
+    eyes = [(x+q*r*1.5, y, r) for q in (-1, 1)]
+    for ex, ey, er in eyes: cv2.ellipse(l, P(ex, ey), (int(er*.22*S), int(er*.7*S)), 0, 0, 360, (0, 0, 0), -1, cv2.LINE_AA)
+for _ in range(110): cv2.circle(l, P(rng.uniform(0, 640), rng.uniform(0, 480)), int(rng.uniform(.6, 1.8)*S), rgb('c8ff9a', rng.uniform(.2, .9)), -1, cv2.LINE_AA)
+save(folder('BIOSWARM'), lit(im, l, 14, .9))
+
+# RUNGLER: two clocks chasing each other, never landing twice in the same place
+im = sky('0a0a14', '1c1030'); l = np.zeros_like(im); pts = []
+for i in range(5200): t = i*.012; pts.append((320+(210+50*math.sin(t*.113))*math.sin(t*1.017+.7*math.sin(t*.61)), 205+(150+28*math.sin(t*.171))*math.sin(t*1.489+.5*math.sin(t*.37))))
+for i in range(0, 5190, 10): line(l, pts[i:i+11], rgb('ff5fa8', .22+.5*i/5200) if (i//400) % 2 else rgb('6fd6ff', .22+.5*i/5200), 1.6)
+for k in range(8): cv2.rectangle(l, P(136+k*48, 418), P(168+k*48, 450), rgb('ffe07a' if (0b10110100 >> k) & 1 else '3a3350'), -1)
+save(folder('RUNGLER'), lit(im, l, 10, .8))
+
+# SPORE: one seed, sixteen possible children
+im = sky('140f22', '10281f'); l = np.zeros_like(im)
+for k in range(16):
+    a = -math.pi/2+(k-7.5)*math.pi*1.72/16; x, y = 320., 268.; p = [(x, y)]; b = a; bend = rng.normal(0, .045)
+    for j in range(26): x += math.cos(b)*rng.uniform(5, 9); y += math.sin(b)*rng.uniform(5, 9)*.92; b += bend+rng.normal(0, .06); p.append((x, y))
+    c = [float(v) for v in col('7df0a0')*(1-k/15)+col('c98aff')*(k/15)]
+    line(l, p, c, 2.6); cv2.circle(l, P(x, y), int(rng.uniform(7, 14)*S), c, -1, cv2.LINE_AA); cv2.circle(l, P(x, y), 3*S, rgb('ffffff'), -1, cv2.LINE_AA)
+cv2.circle(l, P(320, 268), 22*S, rgb('fff2b0'), -1, cv2.LINE_AA)
+save(folder('SPORE'), lit(im, l, 13, 1.))
+
+# STRUM: sixteen strings, a hand just gone across them
+im = sky('2a1410', '7a3a1c', 1.3); l = np.zeros_like(im)
+for k in range(16):
+    x = 65+k*34; amp = 11*math.exp(-((k-10)/3.6)**2)
+    for q in (-1, 1): line(l, [(x+q*amp*math.sin(math.pi*y/480)*math.cos(y/480*math.pi*2*(1+k % 3)), y) for y in range(0, 482, 4)], rgb('ffd9a0', .5+.5*(amp > 2)), 1.2+(15-k)*.13)
+save(folder('STRUM'), lit(im, l, 9, .9))
+
 # the icon: an egg, lit from inside, with a crack
 def icon(n, out):
     k = 8; N = n*k; y, x = np.mgrid[0:N, 0:N].astype(np.float32)/N

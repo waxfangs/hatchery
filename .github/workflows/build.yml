@@ -14,28 +14,32 @@ jobs:
       - uses: actions/checkout@v4
       - name: Pretend Brick, pretend JT, everything that can go wrong
         run: make test > /tmp/t.txt 2>&1; r=$?; grep -E "FAILED|ERROR|checks|runtime" /tmp/t.txt; exit $r
-      - name: DRONE, built from the kit
+      - name: The kit's instruments, built from the kit
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi libsdl2-dev >/dev/null
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null 2>&1 || echo "no extra modules package"
           for m in vhci-hcd dummy_hcd cdc-acm snd-usb-audio; do echo "$m: $(modinfo -n $m 2>&1 | tail -1)"; done
           git init -q /tmp/kit && cd /tmp/kit && git fetch -q --depth 1 https://github.com/HelgeSverre/jt4000-sdk "$KIT" && git checkout -q FETCH_HEAD
-          make -C sdk APP=drone build/drone/drone.bin
-          python3 tools/fwpack.py build sdk/build/drone/drone.bin "$GITHUB_WORKSPACE/firmwares/DRONE/drone.bin"
-          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install unicorn && /tmp/v/bin/python tools/emu.py sdk/build/drone/drone.bin --ms 600
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install unicorn
+          for a in drone choir soundbox bioswarm rungler spore strum; do
+            N=$(echo $a | tr a-z A-Z); echo "######## $N"
+            make -s -C sdk APP=$a build/$a/$a.bin
+            python3 tools/fwpack.py build sdk/build/$a/$a.bin "$GITHUB_WORKSPACE/firmwares/$N/$a.bin"
+            /tmp/v/bin/python tools/emu.py sdk/build/$a/$a.bin --ms 600 | tail -24
+          done
       - name: Are the firmwares good?
         run: |
           make send usbjt
-          ./send firmwares/UNDERGLOW/underglow.bin check
-          ./send firmwares/DRONE/drone.bin check
+          for f in firmwares/*/*.bin; do ./send "$f" check; done
+          test "$(ls firmwares/*/*.bin | wc -l)" = "$(($(ls -d firmwares/*/ | wc -l) - 1))"     # all but STOCK
       - name: On a real Linux, through its own USB drivers
         run: sudo sh test/real-linux.sh firmwares/DRONE/drone.bin
       - name: The app itself, with no screen
         run: |
           make hatchery
           SDL_VIDEODRIVER=dummy timeout -s TERM 3 ./hatchery || true
-          grep -q "closed" hatchery-log.txt && grep "firmwares on the card: 3" hatchery-log.txt
+          grep -q "closed" hatchery-log.txt && grep "firmwares on the card: $(ls -d firmwares/*/ | wc -l)" hatchery-log.txt
           rm hatchery hatchery-log.txt
       - uses: docker/setup-qemu-action@v3
         with:
@@ -45,7 +49,7 @@ jobs:
       - name: Does that one open, and does the Brick have what it needs?
         run: |
           cd dist/Apps/HATCHERY
-          grep -q "closed" hatchery-log.txt && grep "firmwares on the card: 3" hatchery-log.txt; sudo rm -f hatchery-log.txt
+          grep -q "closed" hatchery-log.txt && grep "firmwares on the card: $(ls -d firmwares/*/ | wc -l)" hatchery-log.txt; sudo rm -f hatchery-log.txt
           readelf -h hatchery | grep Machine; readelf -d hatchery | grep NEEDED
           V=$(readelf -V hatchery | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1); echo "newest glibc: $V"
           test "$(printf '%s\nGLIBC_2.27\n' "$V" | sort -V | tail -1)" = GLIBC_2.27

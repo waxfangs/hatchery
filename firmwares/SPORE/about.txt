@@ -1,0 +1,3 @@
+SPORE
+Breed sounds: each key is a mutation of the seed.
+Hold OSC and tap a key to plant it. By Helge Sverre.
