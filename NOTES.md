@@ -36,7 +36,7 @@ One firmware holds every part. Making an instrument copies FIRMSHOP's .bin and o
 its magic), so nothing is compiled and the Brick needs no GitHub for it. The result is an ordinary folder in `firmwares/`, only on that card.
 - A behavior never makes sound and a body never keeps time: they meet in `note[]`, `heat`, `cut`, `bend` and `poke()`.
 - `under` is a second body, played through the same notes and mixed by `up_now`. A body keeps its own state, so it can't be under itself.
-- Bodies 12 to 23 keep all their memory in one struct, W. `muddy()` in shop.c lists the noisy bodies the dice shouldn't stack.
+- Bodies 12 to 23 keep all their memory in one struct, W, and 24 to 38 in V. `muddy()` in shop.c lists the noisy bodies the dice shouldn't stack.
 - New parts go at the end of their list (engine.c, engine.h's counts, and the names in shop.c). Numbers never change meaning: old instruments reopen.
 - Change what a part number means, or `recipe_t`: raise the number in SHOP_MAGIC. Always raise version.h with engine.c, so both sides change together.
-- `make shoptest FW=firmshop.bin` walks through it; `./stamp` makes one from the command line. GitHub plays 28 combinations in the emulator.
+- `make shoptest FW=firmshop.bin` walks through it; `./stamp` makes one from the command line. GitHub plays 41 combinations in the emulator.

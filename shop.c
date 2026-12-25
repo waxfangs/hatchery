@@ -16,7 +16,9 @@
 
 static const uint32_t BG = RGB(0x17120e), PANEL = RGB(0x261d16), CREAM = RGB(0xf6ead6), SOFT = RGB(0xb8a48c), GLOW = RGB(0xffb347), RED = RGB(0xff8a70);
 static const uint32_t TINT[SHOP_BODIES] = { RGB(0xffb347), RGB(0xb9d65c), RGB(0x6fd3c0), RGB(0xc9b4ff), RGB(0x8fc4ff), RGB(0xff9d8a), RGB(0xd9a066), RGB(0x7fb0ff), RGB(0xff9ec4), RGB(0xff7a59), RGB(0x8ff0a0), RGB(0xe0d6c4),
-    RGB(0xe8c15a), RGB(0xc98a6a), RGB(0x5fd0e8), RGB(0xf08fe0), RGB(0xa8b8ff), RGB(0x9fe0b8), RGB(0xd0e060), RGB(0xffa0a0), RGB(0xff6f8f), RGB(0xbfeaff), RGB(0xf4f4e0), RGB(0xb0a8c8) };       /* a body has its own light */
+    RGB(0xe8c15a), RGB(0xc98a6a), RGB(0x5fd0e8), RGB(0xf08fe0), RGB(0xa8b8ff), RGB(0x9fe0b8), RGB(0xd0e060), RGB(0xffa0a0), RGB(0xff6f8f), RGB(0xbfeaff), RGB(0xf4f4e0), RGB(0xb0a8c8),
+    RGB(0xd97b8a), RGB(0xd0703a), RGB(0x9a8cff), RGB(0x7fc8ff), RGB(0x78b8d8), RGB(0xf0ead0), RGB(0xffc0a8), RGB(0xff8060), RGB(0xe8dcc0), RGB(0xc0ff90),
+    RGB(0xb8a080), RGB(0xe0a0ff), RGB(0xd8c8a0), RGB(0x80c8b8), RGB(0xfff0b0) };       /* a body has its own light */
 enum { SLOTS = 5, ROLLS = 5 };
 static const char *SORT[SLOTS] = { "BODY", "UNDER", "BEHAVIOR", "HANDS", "FACE" };
 static const int MANY[SLOTS] = { SHOP_BODIES, SHOP_BODIES + 1, SHOP_BEHAVIORS, SHOP_HANDS, SHOP_FACES };
@@ -32,7 +34,15 @@ static const struct { const char *name, *what; } PART[4][SHOP_BODIES] = {
       { "STAIRS", "Always rising, never arriving" }, { "SCAN", "Weights on springs. Their shape is the sound" },
       { "RULES", "Rows of cells that decide what comes next" }, { "PULSAR", "Beats so fast they're a note, then beats again" },
       { "TEAR", "A wave that never gets to finish" }, { "ICE", "A frozen lake, shifting in the dark" },
-      { "ONE BIT", "Only on or off, and somehow it's a choir" }, { "WHISPER", "People talking in the next room" } },
+      { "ONE BIT", "Only on or off, and somehow it's a choir" }, { "WHISPER", "People talking in the next room" },
+      { "GUT", "Lumps going slowly down a wet tube" }, { "RUST", "A dry hinge that grips, then lets go" },
+      { "SWALLOW", "Eats itself until it has to start over" }, { "ORRERY", "Planets that bend whatever they pass" },
+      { "RAIN", "Every drop finds something that rings" }, { "TEETH", "Chatter that locks into a tone" },
+      { "CHOIR OF ONE", "One voice, many slightly wrong copies" }, { "FEVER", "A small tune, and it's melting" },
+      { "BONE", "Hollow and dry, tapping crooked patterns" }, { "NERVE", "Cells that fire and set off their neighbors" },
+      { "FOSSIL", "It is moving. Sit with it and see" }, { "TONGUE", "A language nobody has spoken for ages" },
+      { "MOTH", "Soft wings against a lampshade" }, { "TIDEWRACK", "Shells dragged back by the wave" },
+      { "HALO", "What your ears do after something loud" } },
     { { "TIDES", "Every note rises and sinks on its own clock" }, { "SLIPS", "Perfectly still, until it loses its grip" },
       { "COIN TOSS", "Three coins decide each note, each beat" }, { "CALL + ANSWER", "Says something, waits, something replies" },
       { "BREATH", "All of it breathes in, holds, and lets go" }, { "WANDER", "One note at a time strolls off and comes home" },
@@ -75,7 +85,7 @@ static int clash(void) { return r.under == r.part[P_BODY] + 1; }         /* noth
 /* two of the noisy ones on top of each other is mostly mud: the dice nearly always throw again. By hand, anything goes */
 static int muddy(void)
 {
-    static const uint8_t NOISY[] = { 3, 9, 10, 13, 14, 18, 23 };     /* static, chaos, bytes, motor, modem, rules, whisper */
+    static const uint8_t NOISY[] = { 3, 9, 10, 13, 14, 18, 23, 25, 29, 37 };     /* static, chaos, bytes, motor, modem, rules, whisper, rust, teeth, tidewrack */
     int n = 0;
     for (unsigned i = 0; i < sizeof(NOISY); i++) n += (r.part[P_BODY] == NOISY[i]) + (r.under == NOISY[i] + 1);
     return n > 1;
@@ -462,7 +472,7 @@ void ws_draw(void)
         if (i < SLOTS) snprintf(s, sizeof(s), "%s", name); else snprintf(s, sizeof(s), "%d of %d", rolls_at + 1, rolls_n);
         g_text(252, ty, T_MID, on ? CREAM : i == 1 && p ? TINT[p - 1] : SOFT, 1, s);
         if (on) g_text(252, y + 50, T_SMALL, SOFT, 1, what);
-        if (i < SLOTS) for (int k = 0; k < MANY[i]; k++) g_disc(SW - 60 - (MANY[i] - 1 - k) * (MANY[i] > 16 ? 14 : 22), ty + 20, k == p ? 7 : MANY[i] > 16 ? 3 : 4, k == p ? c : SOFT, on ? 1 : .6f);
+        if (i < SLOTS) for (int k = 0; k < MANY[i]; k++) g_disc(SW - 60 - (MANY[i] - 1 - k) * (MANY[i] > 16 ? 8 : 22), ty + 20, k == p ? 7 : MANY[i] > 16 ? 2 : 4, k == p ? c : SOFT, on ? 1 : .6f);
         if (i < SLOTS && kept[i]) g_text(SW - 490, ty + 8, T_SMALL, c, 1, "kept");
         y += h;
     }

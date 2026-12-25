@@ -3,8 +3,8 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 #include <stdint.h>
-#define SHOP_MAGIC "FIRMSHOP-RECIPE4"        /* raise the number whenever parts are added, or change place or meaning */
-#define SHOP_BODIES 24
+#define SHOP_MAGIC "FIRMSHOP-RECIPE5"        /* raise the number whenever parts are added, or change place or meaning */
+#define SHOP_BODIES 39
 #define SHOP_BEHAVIORS 8
 #define SHOP_HANDS 6
 #define SHOP_FACES 8

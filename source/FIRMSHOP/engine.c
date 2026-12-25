@@ -19,7 +19,8 @@
 #define WIRE 1024                               /* samples of wire: down to 32 Hz */
 
 enum { GLOW, SWARM, CREATURES, STATIC, WIRES, GRAINS, EROSION, MAGNET, THROAT, CHAOS, BYTES, SKIN,
-       BOWL, MOTOR, MODEM, FOLD, STAIRS, SCAN, RULES, PULSAR, TEAR, ICE, ONEBIT, WHISPER };
+       BOWL, MOTOR, MODEM, FOLD, STAIRS, SCAN, RULES, PULSAR, TEAR, ICE, ONEBIT, WHISPER,
+       GUT, RUST, SWALLOW, ORRERY, RAIN, TEETH, CHOIR1, FEVER, BONE, NERVE, FOSSIL, TONGUE, MOTH, TIDEWRACK, HALO };
 enum { TIDES, SLIPS, COINS, CALL, BREATH, WANDER, HEART, MEMORY };
 enum { GARDENER, CONDUCTOR, SCULPTOR, GAMBLER, STRIKER, SLEEPER };
 enum { EYE, SEA, SPECKS, SCRIPT, ORBITS, STRATA, CELLS, CRACKS };
@@ -852,6 +853,367 @@ static void whisper(float *b)
     }
 }
 
+/* ================= fifteen more. All they remember is in V: keep it small, memory is the tight one ================= */
+typedef struct { float x, y; } rotor_t;                     /* a point going round and dying away: kick it and it rings */
+static struct {
+    float g[15][NOTES]; uint8_t j[15][NOTES];               /* loudness, and "you were just poked" (0..255) */
+    float gu_c[NOTES], gu_f[NOTES], gu_to[NOTES], gu_a[NOTES], gu_b[NOTES]; uint32_t gu_p[NOTES];
+    float ru_x[NOTES], ru_v[NOTES], ru_s[NOTES], ru_h[NOTES], ru_in[NOTES];
+    float sw[NOTES][32], sw_m[NOTES]; uint32_t sw_p[NOTES];
+    float ox[NOTES], oy[NOTES], ou[NOTES], ov[NOTES]; uint32_t op[NOTES];
+    rotor_t drop[12], cell_[8], shell[6];
+    float te_t[NOTES], te_n[NOTES], te_f[NOTES]; rotor_t te_r[NOTES];
+    uint32_t ch_p[NOTES][3]; float ch_o[NOTES][3], ch_to[NOTES][3];
+    float fe_in[NOTES], fe_o[NOTES], fe_e[NOTES], fe_m[NOTES]; uint32_t fe_p[NOTES]; uint8_t fe_s[NOTES];
+    float bo_in[NOTES], bo_e[NOTES], bo_n[NOTES]; uint32_t bo_p[NOTES]; uint8_t bo_s[NOTES];
+    float nv[24]; uint8_t rest_[24];
+    uint32_t fo_p[NOTES]; float fo_t;
+    float to_in, to_a, to_n, to_f[3], to_go[3], to_hz, to_bend, to_y; reson_t to_r[3]; uint32_t to_p; int to_who; uint8_t to_word, to_syl, to_len, to_left, to_part;
+    float mo_w[NOTES], mo_y[NOTES], mo_e[NOTES], mo_in[NOTES]; uint32_t mo_p[NOTES], mo_q[NOTES];
+    float ti_t, ti_e, ti_n, ti_y, ti_f[6];
+    float ha_e[NOTES], ha_d[NOTES]; uint32_t ha_p[NOTES], ha_q[NOTES];
+} V;
+#define VOICE2(id, gain) note_t *n = &note[k]; float to = n->a * n->v * (gain), g = V.g[id][k], d = (to - g) * (1.0f / N); if (to < 1e-5f && g < 1e-5f) continue;
+#define POKED(id) (V.j[id][k] * (1 / 255.0f))
+static void turn_(rotor_t *r, float hz, float seconds, float gain, float *b)
+{
+    float x = r->x, y = r->y;
+    if (x * x + y * y < 1e-10f) { r->x = r->y = 0; return; }
+    float w = clamp(hz, 20, 9000) * (1 / RATE), keep = 1 - 1 / (seconds * RATE), s = sin1(w) * keep, c = sin1(w + 0.25f) * keep;
+    for (int i = 0; i < N; i++) { float z = x * c - y * s; y = x * s + y * c; x = z; b[i] += x * gain; }
+    r->x = x; r->y = y;
+}
+static float everyone(void) { float a = 0; for (int k = 0; k < NOTES; k++) a += note[k].a * note[k].v; return clamp(a, 0, 1); }
+static uint32_t word_(uint32_t a, uint32_t b) { uint32_t h = (R.seed ^ a * 374761393u) + b * 668265263u; h = (h ^ h >> 13) * 1274126177u; return h ^ h >> 16; }
+
+/* gut: lumps pushed down a wet tube. A slow uneven pulse, through a hole that keeps changing size */
+static void gut(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(0, 0.5f)
+        float hz = pitch(n);
+        if (rnd() < 0.004f + 0.012f * life || V.j[0][k]) V.gu_to[k] = rnd() < 0.35f ? 0 : 0.25f + 0.75f * rnd();
+        V.j[0][k] = 0;
+        V.gu_f[k] += (V.gu_to[k] - V.gu_f[k]) * (V.gu_to[k] > V.gu_f[k] ? 0.028f : 0.010f);
+        float f = clamp(hz * (1 + (7 + 14 * chr_now) * V.gu_f[k] * V.gu_f[k]), 30, 3500) * (6.28318f / RATE), q = 0.34f - 0.22f * chr_now, lo = V.gu_a[k], bp = V.gu_b[k], c = V.gu_c[k];
+        float lump = (7 + 26 * life) * (0.6f + detune[k]) * (0.4f + V.gu_f[k]) / RATE, wet = 0.10f * layer[3], sub = 0.35f * layer[1];
+        uint32_t p = V.gu_p[k], dp = inc(hz * 0.5f);
+        for (int i = 0; i < N; i++) {
+            c += lump; p += dp; g += d;
+            if (c >= 1) c -= 1 + 0.5f * rnd();
+            float x = c > 0 && c < 0.35f ? c * (0.35f - c) * 26 * layer[0] : 0, in = x + 0.4f * layer[2] * S(p * 2) + wet * (rnd() - 0.5f);
+            lo += f * bp; bp += f * (in - lo - q * bp);
+            b[i] += g * (bp * (0.5f + 0.4f * layer[4]) + sub * S(p) * V.gu_f[k]);
+        }
+        V.gu_a[k] = clamp(lo, -4, 4); V.gu_b[k] = clamp(bp, -4, 4); V.gu_c[k] = c; V.gu_p[k] = p; V.g[0][k] = g;
+    }
+}
+
+/* rust: a weight on a spring, dragged by something that grips, then lets go. Real friction, worked out as it happens */
+static void rust(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(1, 0.20f)
+        if ((V.ru_in[k] -= MS) < 0) { V.ru_in[k] = (0.15f + 3 * rnd() * rnd()) * (1.4f - life); V.ru_s[k] = rnd() < 0.2f ? 0 : 0.25f + 0.75f * rnd(); V.ru_h[k] = rnd() < 0.5f + 0.4f * (1 - chr_now) ? 1 : 1 + 0.5f * (float)(int)(rnd() * 4); }
+        float w = clamp(pitch(n) * V.ru_h[k], 25, 3500) * (6.28318f / RATE), x = V.ru_x[k], v = V.ru_v[k], belt = V.ru_s[k] * (0.35f + 0.4f * heat + 0.5f * n->ping), grip = w * (0.35f + 3.2f * chr_now * chr_now + heat), dry = 0.10f + 0.5f * chr_now;
+        for (int i = 0; i < N; i++) {
+            float r = belt * (1 + dry * (rnd() - 0.5f)) - v, f = r * 7 / (1 + 40 * r * r);
+            v += grip * f - w * x - w * 0.05f * v; x += w * v; g += d;
+            if (x > 1.5f) x = 1.5f;
+            if (x < -1.5f) x = -1.5f;
+            b[i] += g * (layer[0] * 0.6f * x + layer[1] * 0.9f * v + layer[2] * 0.25f * f * r);
+        }
+        V.ru_x[k] = x; V.ru_v[k] = clamp(v, -2, 2); V.g[1][k] = g;
+    }
+}
+
+/* swallow: a wave that reads itself at double speed and writes that back, until there's nothing left but its own tail */
+static void swallow(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(2, 0.21f)
+        float *w = V.sw[k], m = (0.0008f + 0.03f * chr_now * chr_now) * (0.5f + life + 2 * heat), e = 0, first = w[0];
+        for (int i = 0; i < 32; i++) e += w[i] * w[i];
+        if (e < 0.5f || V.j[2][k] > 200) for (int i = 0; i < 32; i++) w[i] = (0.9f * sin1((float)i * (1 / 32.0f)) + layer[1] * 0.3f * sin1((float)i * (3 / 32.0f) + detune[k]) + layer[2] * 0.2f * sin1((float)i * (5 / 32.0f))) * 0.9f + 0.1f * w[i];
+        else for (int i = 0; i < 32; i++) { float z = i == 16 ? first : w[(i * 2) & 31]; w[i] += (z * (i & 1 ? 1 : -1) - w[i]) * m; }
+        V.j[2][k] = 0;
+        uint32_t p = V.sw_p[k], dp = inc(pitch(n));
+        float o = layer[0], u = layer[3] * 0.35f;
+        for (int i = 0; i < N; i++) {
+            p += dp; g += d;
+            uint32_t at = p >> 27; float f = (float)((p >> 11) & 0xFFFF) * (1 / 65536.0f);
+            b[i] += g * (o * (w[at] + (w[(at + 1) & 31] - w[at]) * f) + u * S(p >> 1));
+        }
+        V.sw_p[k] = p; V.g[2][k] = g;
+    }
+}
+
+/* orrery: every note is a planet. They really do pull on each other, and what passes close bends what it passes */
+static void orrery(float *b)
+{
+    float dt = MS * (0.25f + 1.6f * life);
+    for (int k = 0; k < NOTES; k++) {
+        if (V.ox[k] == 0 && V.oy[k] == 0) { float r = 0.6f + 0.35f * (float)k, a = detune[k]; V.ox[k] = r * sin1(a); V.oy[k] = r * sin1(a + 0.25f); float s = jroot(1 / r); V.ou[k] = V.oy[k] / r * s; V.ov[k] = -V.ox[k] / r * s; }
+        float x = V.ox[k], y = V.oy[k], r2 = x * x + y * y + 0.05f, r = jroot(r2), ax = -x / (r2 * r), ay = -y / (r2 * r);
+        for (int j = 0; j < NOTES; j++) if (j != k) { float X = V.ox[j] - x, Y = V.oy[j] - y, q = X * X + Y * Y + 0.06f, m = 0.10f * note[j].a / (q * jroot(q)); ax += X * m; ay += Y * m; }
+        if (r2 > 5) { ax -= x * 0.4f; ay -= y * 0.4f; V.ou[k] *= 0.9995f; V.ov[k] *= 0.9995f; }
+        V.ou[k] = clamp(V.ou[k] + ax * dt, -3, 3); V.ov[k] = clamp(V.ov[k] + ay * dt, -3, 3); V.ox[k] += V.ou[k] * dt; V.oy[k] += V.ov[k] * dt;
+    }
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(3, 0.17f)
+        int near_ = k; float best = 99;
+        for (int j = 0; j < NOTES; j++) if (j != k && note[j].a > 0.05f) { float X = V.ox[j] - V.ox[k], Y = V.oy[j] - V.oy[k], q = X * X + Y * Y; if (q < best) { best = q; near_ = j; } }
+        float away = V.ox[k] - 2.2f, dist = jroot(away * away + V.oy[k] * V.oy[k] + 0.1f), vel = (away * V.ou[k] + V.oy[k] * V.ov[k]) / dist;
+        float hz = pitch(n) * (1 - vel * (0.012f + 0.14f * chr_now)), loud = clamp(2.0f / dist, 0.55f, 1.5f), x = (0.02f + (0.10f + 0.5f * chr_now) / (0.25f + 2 * best) * (near_ != k)) * (PH / 256) * (0.5f + heat);
+        uint32_t p = V.op[k], dp = inc(hz), q = V.op[near_], dq = inc(pitch(&note[near_]));
+        x = clamp(x, 0, 0.9f * PH / 256);
+        for (int i = 0; i < N; i++) { p += dp; q += dq; g += d; uint32_t f = (uint32_t)(int32_t)(x * S(q)) << 8; b[i] += g * loud * (layer[0] * S(p + f) + layer[1] * 0.35f * S(p * 2 + f) + layer[2] * 0.4f * S(p >> 1) + layer[3] * 0.2f * S(p * 3 + f * 2)); }
+        V.op[k] = p; V.g[3][k] = g;
+    }
+}
+
+/* rain: each drop only nudges something that was already waiting to ring */
+static void rain(float *b)
+{
+    static const float X[3] = {2, 4, 6};
+    float all = everyone(), rate = all * (0.012f + 0.7f * life * life + 0.8f * heat * heat) * (0.6f + 0.5f * sin1(t * 0.031f));
+    for (int i = 0; i < 4; i++) if (rnd() < rate) {
+        int k = some(), j = (int)(rnd() * 2.99f);
+        if (k >= 0 && layer[j] > 0.5f) V.drop[k * 3 + j].y += (0.12f + 0.5f * rnd() * rnd()) * (1 - 0.65f * clamp(rate, 0, 1)) * (rnd() < 0.5f ? -1 : 1) * note[k].a * (0.3f + 0.7f * note[k].v);
+    }
+    for (int k = 0; k < NOTES; k++) {
+        if (V.j[4][k]) { V.drop[k * 3].y += 0.8f * POKED(4); V.j[4][k] = 0; }
+        for (int j = 0; j < 3; j++) turn_(&V.drop[k * 3 + j], pitch(&note[k]) * X[j] * (1 + 0.02f * (detune[k * 3 + j] - 0.5f)), (0.012f + 0.30f * (1 - chr_now) * (1 - chr_now)) / (1 + 0.5f * (float)j), 0.22f, b);
+    }
+    float air_ = all * layer[4] * (0.004f + 0.03f * chr_now);
+    for (int i = 0; i < N; i++) b[i] += (rnd() - 0.5f) * air_;
+}
+
+/* teeth: chatter. The gaps are all wrong, then less wrong, and when they agree there's a note */
+static void teeth(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(5, 1.9f)
+        float calm = 0.5f + 0.5f * sin1(t * (0.03f + 0.07f * life) * (1 + detune[k]) + detune[k + 1]), wrong = clamp((1 - calm) * (0.3f + 1.5f * chr_now) + heat * 0.4f - 0.25f, 0, 1.6f), hz = pitch(n);
+        float x = V.te_t[k], next = V.te_n[k], in[N];
+        for (int i = 0; i < N; i++) {
+            in[i] = 0; x += 1;
+            if (x >= next) { x = 0; next = RATE / clamp(hz, 20, 3000) * (1 + wrong * (rnd() * 5 - 0.6f)); if (rnd() > 0.2f * wrong) in[i] = 0.5f + 0.5f * rnd() * wrong + 0.3f * (1 - wrong); V.te_f[k] = 1 + wrong * (rnd() - 0.3f); if (next < 4) next = 4; }
+        }
+        V.te_t[k] = x; V.te_n[k] = next;
+        float w = clamp((1500 + 1900 * detune[k] * layer[1] + 1200 * chr_now) * V.te_f[k], 300, 7000) * (1 / RATE), s = sin1(w) * 0.90f, c = sin1(w + 0.25f) * 0.90f;
+        rotor_t r = V.te_r[k];
+        for (int i = 0; i < N; i++) { r.y += in[i]; float z = r.x * c - r.y * s; r.y = r.x * s + r.y * c; r.x = z; g += d; b[i] += g * (r.x * layer[0] + in[i] * layer[2] * 0.4f); }
+        V.te_r[k] = r; V.g[5][k] = g;
+    }
+}
+
+/* choir of one: the same person, three times a note, and each of them a little wrong. Now and then one is very wrong, and notices */
+static void choir(float *b)
+{
+    static const float FORM[4] = {620, 480, 760, 540};
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(6, 0.10f)
+        float hz = clamp(pitch(n), 40, 1500);
+        int h = (int)(FORM[(k + (int)(t * 0.13f)) & 3] / hz + 0.5f), h2 = (int)(2500 / hz + 0.5f); if (h < 1) h = 1; if (h2 < 2) h2 = 2;
+        float same = sin1(t * (4.9f + 0.4f * detune[k])) * 0.006f * clamp(0.3f + sin1(t * 0.11f + detune[k]), 0, 1);
+        for (int j = 0; j < 3; j++) {
+            if (rnd() < 0.00035f * (0.4f + 4 * chr_now)) V.ch_to[k][j] = rnd() < 0.4f ? (rnd() < 0.5f ? -1 : 1) * (0.083f + 0.083f * (float)(int)(rnd() * 2 * chr_now)) : (rnd() - 0.5f) * (0.008f + 0.035f * chr_now);
+            if (rnd() < 0.0014f && (V.ch_to[k][j] > 0.05f || V.ch_to[k][j] < -0.05f)) V.ch_to[k][j] = (rnd() - 0.5f) * 0.01f;
+            V.ch_o[k][j] += (V.ch_to[k][j] - V.ch_o[k][j]) * 0.007f;
+            uint32_t p = V.ch_p[k][j], dp = inc(hz * exp2f_(V.ch_o[k][j] + same * (0.7f + 0.3f * (float)j)));
+            float a = layer[j], x = (0.10f + 0.10f * chr_now + 0.12f * n->ping) * (PH / 256), hi = layer[3] * (0.06f + 0.10f * heat), low = layer[4] * 0.7f, gg = g;
+            for (int i = 0; i < N; i++) { p += dp; gg += d; uint32_t f = (uint32_t)(int32_t)(x * S(p)) << 8; b[i] += gg * a * (S(p * (uint32_t)h + f) + low * S(p + f) + hi * S(p * (uint32_t)h2 + f)); }
+            V.ch_p[k][j] = p;
+        }
+        V.g[6][k] = to;
+    }
+}
+
+static const int8_t PENTA[5] = {0, 3, 5, 7, 10};
+/* fever: a small tune, and it's melting. Each time through it sags further, then cools and starts again (phase distortion) */
+static void fever(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(7, 0.21f)
+        float m = V.fe_m[k];
+        if ((V.fe_in[k] -= MS) < 0) {
+            V.fe_in[k] = (0.75f - 0.6f * life) * (float)(1 + (word_(7, V.fe_s[k] & 7u) & 1)) * (k & 1 ? 1.5f : 1) * (1 + 0.8f * m);
+            V.fe_s[k]++; V.fe_e[k] = 1;
+            m += 0.02f + 0.06f * chr_now; if (m > 1) m = 0;
+        }
+        uint32_t s = V.fe_s[k] & 7u;
+        float goal = (float)PENTA[(int)(word_(3, s) % 5u)] * (1 / 12.0f) + (word_(5, s) % 4u == 0 ? 1 : 0) - m * m * (0.25f + 0.9f * detune[k]);
+        V.fe_o[k] += (goal - V.fe_o[k]) * (0.05f * (1 - m) * (1 - m) + 0.0012f); V.fe_e[k] *= 0.9985f + 0.0013f * m;
+        float hz = pitch(n) * exp2f_(V.fe_o[k]) * (1 + 0.02f * m * sin1(t * 5.3f)), e = V.fe_e[k], at = 0.5f - 0.46f * clamp(e * (0.35f + 0.6f * chr_now) + 0.3f * heat, 0, 1), up_ = 0.5f / at, dn = 0.5f / (1 - at), u = layer[2] * 0.4f, o = layer[1] * 0.35f;
+        uint32_t p = V.fe_p[k], dp = inc(hz);
+        for (int i = 0; i < N; i++) {
+            p += dp; g += d;
+            float x = (float)(p >> 8) * (1 / 16777216.0f), y = x < at ? x * up_ : 0.5f + (x - at) * dn;
+            uint32_t q = (uint32_t)(y * 65535.0f) << 16;
+            b[i] += g * (0.12f + e) * (layer[0] * S(q + 0x40000000u) + o * S(q * 2) + u * S(p >> 1));
+        }
+        V.fe_p[k] = p; V.fe_m[k] = m; V.g[7][k] = g;
+    }
+}
+
+/* bone: hollow and dry. Each note taps its own lopsided pattern, and the harder the knock the squarer the sound */
+static void bone(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(8, 0.34f)
+        int len = 5 + (int)(word_(11, (uint32_t)k) % 6u), hits = 2 + (int)(word_(12, (uint32_t)k) % 3u);
+        if ((V.bo_in[k] -= MS) < 0) {
+            V.bo_in[k] = (0.30f - 0.235f * life) * (1 + 0.08f * (rnd() - 0.5f));
+            if (++V.bo_s[k] >= len) V.bo_s[k] = 0;
+            if ((V.bo_s[k] * hits) % len < hits && rnd() > 0.12f) { V.bo_e[k] = 0.45f + 0.55f * rnd(); V.bo_n[k] = 1; V.bo_p[k] = 0; }
+        }
+        if (V.j[8][k]) { V.bo_e[k] = 0.4f + 0.7f * POKED(8); V.bo_n[k] = 1; V.bo_p[k] = 0; V.j[8][k] = 0; }
+        float e = V.bo_e[k], c = V.bo_n[k], hz = clamp(pitch(n) * 2, 60, 2600), die = 1 - (14 + 34 * chr_now) / RATE, crack = 1 - 420 / RATE, hard = 1 + (2 + 7 * chr_now + 3 * heat);
+        uint32_t p = V.bo_p[k], dp = inc(hz * (1 + 0.5f * c * layer[2]));
+        for (int i = 0; i < N; i++) {
+            p += dp; e *= die; c *= crack; g += d;
+            float x = S(p) * hard * e, y = x > 1 ? 1 : x < -1 ? -1 : x * (1.5f - 0.5f * x * x);
+            b[i] += g * (y * e * layer[0] + layer[1] * 0.35f * e * e * S(p * 3 + (p >> 2)) + layer[3] * 0.5f * c * c * e * (rnd() - 0.5f));
+        }
+        V.bo_e[k] = e; V.bo_n[k] = c; V.bo_p[k] = p; V.g[8][k] = g;
+    }
+}
+
+/* nerve: twenty-four cells in a ring. Each fills up, fires, and sets off its neighbours. Thoughts go round */
+static void nerve(float *b)
+{
+    static const float X[8] = {1, 2, 3, 1.5f, 4, 2.5f, 6, 5};
+    float all = everyone(), feed = 0.0004f + 0.006f * life * life + 0.004f * heat, link = 0.22f + 0.5f * chr_now;
+    int who[NOTES], c = 0;
+    for (int k = 0; k < NOTES; k++) { if (note[k].a > 0.01f) who[c++] = k; if (V.j[9][k]) { V.nv[(k * 6 + (int)(rnd() * 5)) % 24] += 1.2f; V.j[9][k] = 0; } }
+    for (int i = 0; i < 24; i++) {
+        if (V.rest_[i]) { V.rest_[i]--; continue; }
+        V.nv[i] += feed * (0.4f + detune[i % FLIES]) * (rnd() + 0.5f) - V.nv[i] * 0.0006f;
+        if (V.nv[i] < 1) continue;
+        V.nv[i] = 0; V.rest_[i] = (uint8_t)(38 + (i * 7) % 23);
+        V.nv[(i + 1) % 24] += link * (0.6f + 0.8f * rnd()); V.nv[(i + 23) % 24] += link * 0.6f; V.nv[(i * 7 + 3) % 24] += link * 0.5f;
+        if (layer[i % LAYERS] > 0.5f) V.cell_[i & 7].y += (0.35f + 0.3f * rnd()) * all;
+    }
+    for (int j = 0; j < 8 && c; j++) turn_(&V.cell_[j], pitch(&note[who[j % c]]) * X[j], 0.05f + 0.35f * (1 - chr_now) / (1 + 0.3f * (float)j), 0.24f / (1 + 0.12f * (float)j), b);
+}
+
+/* fossil: it is moving. You'd have to sit with it for minutes to be sure (built from Walsh's square steps, not sines) */
+static void fossil(float *b)
+{
+    V.fo_t += MS * (0.12f + 1.6f * chr_now * chr_now + 0.5f * heat); if (V.fo_t > 4000) V.fo_t -= 4000;
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(10, 0.24f)
+        static const uint8_t SEQ[8] = {16, 24, 8, 12, 4, 6, 2, 3};
+        float w[33], a[8];
+        for (int j = 0; j < 8; j++) { float s = sin1(V.fo_t * (0.0045f + 0.0031f * (float)j) + detune[(k * 3 + j) % FLIES]); a[j] = (j ? s * s * s : 0.5f + 0.2f * s) * (j < 2 ? 1 : layer[j - 2]) / (1 + 0.22f * (float)j); }
+        for (int i = 0; i < 32; i++) { w[i] = 0; for (int j = 0; j < 8; j++) { uint32_t q = (uint32_t)i & SEQ[j]; q ^= q >> 4; q ^= q >> 2; q ^= q >> 1; w[i] += q & 1 ? -a[j] : a[j]; } }
+        w[32] = w[0];
+        uint32_t p = V.fo_p[k], dp = inc(pitch(n) * 0.5f);
+        for (int i = 0; i < N; i++) { p += dp; g += d; uint32_t at = p >> 27; float f = (float)((p >> 11) & 0xFFFF) * (1 / 65536.0f); f = f * f * (3 - 2 * f); b[i] += g * (w[at] + (w[at + 1] - w[at]) * f); }
+        V.fo_p[k] = p; V.g[10][k] = g;
+    }
+}
+
+/* tongue: a language nobody has spoken for ten thousand years. It has about twenty words, always the same ones, and you'll start to know them */
+static void tongue(float *b)
+{
+    float all = everyone();
+    if ((V.to_in -= MS) < 0) {
+        float pace = 1.45f - 0.85f * life;
+        if (V.to_part == 0) {                               /* the start of a syllable: a consonant, or a pause between words */
+            if (V.to_syl >= V.to_len) {
+                V.to_syl = 0; V.to_part = 0; V.to_a = 0; V.to_n = 0;
+                if (!V.to_left) { V.to_left = (uint8_t)(3 + (int)(rnd() * 5)); V.to_who = some(); V.to_in = (0.7f + 1.8f * rnd()) * pace; }     /* somebody else's turn */
+                else { V.to_left--; V.to_in = (0.05f + 0.14f * rnd()) * pace; }
+                V.to_word = (uint8_t)(rnd() * rnd() * 21); V.to_len = (uint8_t)(1 + word_(21, V.to_word) % 4u);
+            } else {
+                uint32_t c = word_(22 + V.to_syl, V.to_word) % 6u;
+                V.to_a = c == 2 ? 0.45f : 0; V.to_n = c == 1 || c == 4 ? 0.5f : 0; V.to_in = (c == 0 ? 0.012f : 0.045f + 0.03f * (float)(c & 1)) * pace;
+                if (c == 3 && layer[4] > 0.5f) V.to_r[1].y1 += 0.7f * all;   /* a click of the tongue */
+                if (c == 2) V.to_go[0] = 260;
+                V.to_part = 1;
+            }
+        } else {
+            uint32_t h = word_(40 + V.to_syl, V.to_word);
+            static const int16_t F[6][3] = {{740, 1250, 2500}, {300, 2200, 2900}, {340, 780, 2300}, {520, 1800, 2500}, {480, 900, 2450}, {400, 1500, 2100}};
+            int v = (int)(h % 6u);
+            for (int j = 0; j < 3; j++) V.to_go[j] = F[v][j];
+            V.to_bend = ((float)(h >> 8 & 3) - 1.2f) * (0.10f + 0.22f * chr_now);   /* tones matter in it */
+            V.to_a = 1; V.to_n = (h >> 12 & 7) == 0 ? 0.25f : 0.02f; V.to_in = (0.07f + 0.05f * (float)(h >> 16 & 3)) * pace; V.to_part = 0; V.to_syl++;
+        }
+    }
+    int k = V.to_who; if (k < 0 || k >= NOTES || !note[k].on) { k = some(); V.to_who = k; }
+    if (k < 0) k = 0;
+    float hz = clamp(pitch(&note[k]), 25, 900); while (hz > 260) hz *= 0.5f;
+    V.to_hz += (hz * exp2f_(V.to_bend) - V.to_hz) * (V.to_hz < 1 ? 1 : 0.018f);
+    float in[N], y = V.to_y, want = V.to_a * all, a = V.g[11][0], da = (want - a) * 0.03f, nn = V.g[11][1], croak = layer[3] * (0.1f + heat);
+    uint32_t p = V.to_p, dp = inc(V.to_hz * (1 + croak * 0.12f * (rnd() - 0.5f)));
+    a += da; nn += (V.to_n * all * layer[5] - nn) * 0.12f;
+    for (int i = 0; i < N; i++) { p += dp; float x = (float)(p >> 8) * (1 / 16777216.0f), s = x < 0.6f ? x * (0.6f - x) * 11 - 0.4f : -0.4f; y += (s - y) * 0.5f; in[i] = a * y + nn * (rnd() - 0.5f); }
+    V.to_y = y; V.to_p = p; V.g[11][0] = a; V.g[11][1] = nn;
+    static const float G[3] = {0.95f, 0.75f, 0.45f};
+    for (int j = 0; j < 3; j++) {
+        reson_t *r = &V.to_r[j];
+        V.to_f[j] += (V.to_go[j] * (0.85f + 0.3f * detune[k]) - V.to_f[j]) * (V.to_f[j] < 1 ? 1 : 0.035f);
+        float w = clamp(V.to_f[j], 100, 5000) * (1 / RATE), ring = 0.988f - 0.006f * (float)j, y1 = r->y1, y2 = r->y2, b1 = 2 * ring * sin1(w + 0.25f), b2 = -ring * ring, gi = sin1(w) * G[j] * layer[j] * 0.07f;
+        for (int i = 0; i < N; i++) { float o = in[i] * gi + b1 * y1 + b2 * y2; y2 = y1; y1 = o; b[i] += o; }
+        r->y1 = y1; r->y2 = y2;
+    }
+}
+
+/* moth: soft wings against a lampshade, and the shade answers a little */
+static void moth(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(12, 0.5f)
+        if ((V.mo_in[k] -= MS) < 0) { V.mo_in[k] = (0.1f + 1.8f * rnd() * rnd()) * (1.4f - life); V.mo_e[k] = rnd() < 0.35f ? 0.05f : 0.4f + 0.6f * rnd(); }
+        if (V.j[12][k]) { V.mo_e[k] = 1.2f; V.j[12][k] = 0; }
+        V.mo_w[k] += (V.mo_e[k] - V.mo_w[k]) * 0.012f;
+        float fly_ = V.mo_w[k], wing = 17 + 22 * fly_ + 45 * chr_now * chr_now + 6 * detune[k], y = V.mo_y[k], soft_ = 0.05f + 0.30f * chr_now, glass = (0.16f + 0.25f * n->ping) * layer[1], body_ = 0.4f * layer[2];
+        uint32_t p = V.mo_p[k], q = V.mo_q[k], dp = inc(wing), dq = inc(pitch(n));
+        for (int i = 0; i < N; i++) {
+            p += dp; q += dq; g += d;
+            float x = 1 - (float)(p >> 8) * (1 / 16777216.0f), f = x * x * x * (x > 0.93f ? (1 - x) * 14.3f : 1);     /* a hard down, a slow up */
+            y += ((rnd() * 2 - 1) - y) * soft_;
+            b[i] += g * f * fly_ * (layer[0] * y * 1.8f + glass * 2.2f * S(q * 3) + body_ * S(q)) + g * 0.05f * layer[3] * S(q * 2) * fly_;
+        }
+        V.mo_p[k] = p; V.mo_q[k] = q; V.mo_y[k] = y; V.g[12][k] = g;
+    }
+}
+
+/* tidewrack: the wave comes up, turns, and drags the shells back with it. They only knock while they're moving (after Perry Cook's shakers) */
+static void tidewrack(float *b)
+{
+    float all = everyone();
+    V.ti_t += MS / (13 - 8 * life); if (V.ti_t > 1) V.ti_t -= 1;
+    float x = V.ti_t, in_ = x < 0.3f ? x * 3.33f : x < 0.42f ? 1 : x < 0.5f ? (0.5f - x) * 12 : 0, drag = x > 0.42f && x < 0.92f ? sin1((x - 0.42f) * 1) : 0;
+    V.ti_e += (drag + 0.12f * heat - V.ti_e) * 0.01f;
+    for (int k = 0; k < NOTES; k++) if (V.j[13][k]) { V.ti_e += 0.8f * POKED(13); V.j[13][k] = 0; }
+    float knock = V.ti_e * V.ti_e * (0.25f + 0.65f * chr_now) * all;
+    for (int i = 0; i < 3; i++) if (rnd() < knock) { int j = (int)(rnd() * 5.99f); if (layer[j] > 0.5f) { V.shell[j].y += (0.15f + 0.6f * rnd() * rnd()) * V.ti_e * all; V.ti_f[j] = 0.9f + 0.25f * rnd(); } }
+    int w = some(); if (w < 0) w = 0;
+    for (int j = 0; j < 6; j++) { int k = j % NOTES; if (note[k].a < 0.05f) k = 0; turn_(&V.shell[j], pitch(&note[k]) * (float)(4 + 3 * j) * (V.ti_f[j] < 0.5f ? 1 : V.ti_f[j]), 0.006f + 0.03f * (1 - chr_now), 0.5f, b); }
+    float water = all * (0.03f + 0.34f * in_ * in_ + 0.10f * V.ti_e), c = 0.03f + 0.16f * in_ + 0.05f * V.ti_e, a = V.ti_n, y = V.ti_y;
+    for (int i = 0; i < N; i++) { a += (water - a) * 0.0006f; y += ((rnd() * 2 - 1) - y) * c; b[i] += y * a * 1.4f; }
+    V.ti_n = a; V.ti_y = y;
+}
+
+/* halo: your ears, after something very loud. Two high tones, and the low one you hear between them isn't there */
+static void halo(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        VOICE2(14, 0.115f)
+        if (V.j[14][k] > 90) V.ha_e[k] = 0;                 /* the bang itself is only a gap */
+        V.j[14][k] = 0;
+        V.ha_e[k] += (1 - V.ha_e[k]) * (0.0004f + 0.0022f * life); V.ha_d[k] += (chr_now + 0.6f * heat - V.ha_d[k]) * 0.004f;
+        float hz = pitch(n), high = clamp(hz * (float)(int)(750 / hz + 3 * detune[k] + 2), 600, 2600), e = V.ha_e[k], drop_ = 1 + 0.03f * (1 - e), ear = (0.6f + 2.2f * V.ha_d[k]) * layer[2], h0 = layer[0] * 0.7f, h1 = layer[1] * 0.7f, breathe_ = 1 + 0.25f * layer[3] * sin1(t * (0.19f + 0.2f * detune[k]));
+        uint32_t p = V.ha_p[k], q = V.ha_q[k], dp = inc(high * drop_), dq = inc((high + hz) * drop_ + 0.6f * detune[k + 2]);
+        for (int i = 0; i < N; i++) { p += dp; q += dq; g += d; float s = S(p) * h0 + S(q) * h1; b[i] += g * e * breathe_ * (s * 0.20f + ear * s * s + ear * 0.4f * s * s * s); }
+        V.ha_p[k] = p; V.ha_q[k] = q; V.g[14][k] = g;
+    }
+}
+
 /* ================= BEHAVIORS ================= */
 static void poke(int k, float how)                          /* something happens to note k */
 {
@@ -860,6 +1222,7 @@ static void poke(int k, float how)                          /* something happens
     note[k].ping = clamp(note[k].ping + how, 0, 1);
     if (has(CREATURES)) hatch(k, 0.5f + 0.5f * how);
     if (has(SKIN)) hit[k] = 0.4f + 0.8f * how;
+    for (int i = 0; i < 15; i++) V.j[i][k] = (uint8_t)(clamp(how, 0, 1) * 255);
     if (has(BOWL)) W.bow_hit[k] = 0.3f + 0.7f * how;
     if (has(SCAN)) W.s_hit[k] = 0.35f + 0.65f * how;
     if (has(ICE)) crack_(k, how);
@@ -1110,9 +1473,9 @@ static void sleep_(void)                                    /* the sleeper plant
 void shop_start(const recipe_t *r, float fade)
 {
     static char *const z[] = {(char *)note, (char *)fly, (char *)calls, (char *)res, (char *)script, (char *)ga, (char *)gp, (char *)bed_a, (char *)layer, (char *)wire, (char *)pluck, (char *)pluck_n, (char *)wire_y, (char *)wire_g, (char *)sub_a, (char *)bits, (char *)past,
-        (char *)es, (char *)eg, (char *)mgain, (char *)tg, (char *)tf, (char *)cg, (char *)bgain, (char *)mode, (char *)hit, (char *)cell, (char *)&W};
+        (char *)es, (char *)eg, (char *)mgain, (char *)tg, (char *)tf, (char *)cg, (char *)bgain, (char *)mode, (char *)hit, (char *)cell, (char *)&W, (char *)&V};
     static const unsigned zs[] = {sizeof note, sizeof fly, sizeof calls, sizeof res, sizeof script, sizeof ga, sizeof gp, sizeof bed_a, sizeof layer, sizeof wire, sizeof pluck, sizeof pluck_n, sizeof wire_y, sizeof wire_g, sizeof sub_a, sizeof bits, sizeof past,
-        sizeof es, sizeof eg, sizeof mgain, sizeof tg, sizeof tf, sizeof cg, sizeof bgain, sizeof mode, sizeof hit, sizeof cell, sizeof W};
+        sizeof es, sizeof eg, sizeof mgain, sizeof tg, sizeof tf, sizeof cg, sizeof bgain, sizeof mode, sizeof hit, sizeof cell, sizeof W, sizeof V};
     for (unsigned i = 0; i < sizeof zs / sizeof *zs; i++) for (volatile char *p = z[i], *e = z[i] + zs[i]; p < e;) *p++ = 0;
     R = *r;
     static const uint8_t many[P_SORTS] = {SHOP_BODIES, SHOP_BEHAVIORS, SHOP_HANDS, SHOP_FACES};
@@ -1136,7 +1499,8 @@ void shop_start(const recipe_t *r, float fade)
 
 static float dc;
 static const float LOUD[SHOP_BODIES] = {1.5f, 1.55f, 1.8f, 1.15f, 2.1f, 1.7f, 1.5f, 1.05f, 1.75f, 1.5f, 2.2f, 0.42f,
-    2.9f, 1.05f, 1.5f, 1.4f, 1.05f, 2.5f, 1.8f, 2.2f, 3.2f, 1.5f, 1.6f, 1.15f};
+    2.9f, 1.05f, 1.5f, 1.4f, 1.05f, 2.5f, 1.8f, 2.2f, 3.2f, 1.5f, 1.6f, 1.15f,
+    0.90f, 2.31f, 2.09f, 1.85f, 0.63f, 1.98f, 1.13f, 1.78f, 4.01f, 0.76f, 0.67f, 0.58f, 3.16f, 2.05f, 1.12f};
 static void sound_of(int body, float *b)
 {
     switch (body) {
@@ -1147,7 +1511,12 @@ static void sound_of(int body, float *b)
     case BOWL: bowl(b); break;         case MOTOR: motor(b); break;     case MODEM: modem(b); break;
     case FOLD: fold(b); break;         case STAIRS: stairs(b); break;   case SCAN: scan(b); break;
     case RULES: rules(b); break;       case PULSAR: pulsar(b); break;   case TEAR: tear(b); break;
-    case ICE: ice(b); break;           case ONEBIT: onebit(b); break;   default: whisper(b);
+    case ICE: ice(b); break;           case ONEBIT: onebit(b); break;   case WHISPER: whisper(b); break;
+    case GUT: gut(b); break;           case RUST: rust(b); break;       case SWALLOW: swallow(b); break;
+    case ORRERY: orrery(b); break;     case RAIN: rain(b); break;       case TEETH: teeth(b); break;
+    case CHOIR1: choir(b); break;      case FEVER: fever(b); break;     case BONE: bone(b); break;
+    case NERVE: nerve(b); break;       case FOSSIL: fossil(b); break;   case TONGUE: tongue(b); break;
+    case MOTH: moth(b); break;         case TIDEWRACK: tidewrack(b); break;   default: halo(b);
     }
 }
 void shop_render(int16_t *out)

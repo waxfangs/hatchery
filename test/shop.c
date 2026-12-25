@@ -58,7 +58,7 @@ int main(int c, char **v)
         k[0] = FW_IV[0]; k[1] = FW_IV[1]; fw_decrypt(t, b, FW_SIZE, k);
         int d = 0; for (int i = 0; i < FW_SIZE; i++) d += a[i] != b[i];
         OK(d > 2 && d <= 28);
-        static const uint8_t part[4] = { 23, 7, 5, 7 };
+        static const uint8_t part[4] = { 38, 7, 5, 7 };
         OK(!ws_stamp(img, part, 8, 5, "AGAIN"));   /* a made one can be made over */
         img[5000] ^= 1; OK(ws_stamp(img, part, 8, 5, "X"));
         free(img);

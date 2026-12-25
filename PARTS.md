@@ -41,8 +41,23 @@ He doesn't want: reverbs, delays, effects. The sound engine is what matters.
 | ICE | falling chirps, moving groans | frozen lake, deep cold | short, still -> long, leaning |
 | ONE BIT | XORed pulse waves | tiny choir, old computer | round -> harsh |
 | WHISPER | noise through moving formants | voices through a wall | clear -> breathy |
+| GUT | uneven pulses through a moving resonant hole | wet, digesting | dull -> squelching |
+| RUST | friction worked out live (stick and slip) | dry hinge, old gate | gentle -> seized |
+| SWALLOW | a wave that rereads itself at double speed | eating itself, starting over | slow -> quick |
+| ORRERY | four bodies with real gravity, Doppler and FM by distance | planets passing | calm -> violent |
+| RAIN | random kicks to twelve damped ringers | drops on many surfaces | ringing -> dry |
+| TEETH | click trains whose timing goes wrong and right | chatter becoming a note | locked -> chattering |
+| CHOIR OF ONE | Chowning's FM voice, three flawed copies a note | one person, many times | nearly right -> wrong and noticing |
+| FEVER | phase distortion playing its own melting tune | illness, wax | mild -> delirious |
+| BONE | waveshaped knocks in lopsided rhythms | hollow wood, dry | soft -> hard |
+| NERVE | 24 firing cells in a ring, exciting each other | a small mind | sparse, ringing -> storms |
+| FOSSIL | Walsh functions, changing over minutes | stone, deep time | slower -> slow |
+| TONGUE | source and filter with a fixed 21-word lexicon from the seed | a lost language, words recur | level -> strongly tonal |
+| MOTH | noise beaten by wings, with a little glass | soft fluttering | gentle -> frantic |
+| TIDEWRACK | shaker model driven by a wave | shells, shingle | few -> many |
+| HALO | difference tones: the low note isn't really there | ringing ears, afterwards | faint -> strong |
 
-Noisy ones that turn to mud when stacked: STATIC, CHAOS, BYTES, MOTOR, MODEM, RULES, WHISPER.
+Noisy ones that turn to mud when stacked: STATIC, CHAOS, BYTES, MOTOR, MODEM, RULES, WHISPER, RUST, TEETH, TIDEWRACK.
 
 ## Behaviors (what it does by itself)
 TIDES separate slow swells. SLIPS still, then loses its grip. COIN TOSS three coins a note, a beat. CALL + ANSWER phrase, wait, reply.
@@ -59,6 +74,7 @@ EYE, SEA (moon, a stone a note), SPECKS, SCRIPT (asemic writing), ORBITS, STRATA
 SHAPESHIFTER (parts slowly turn into other parts while playing), SIX MOODS (hold SELECT, tap a button), WEATHER (a 10-20 minute arc),
 love/no marks that teach the dice.
 
-## Room left (HATCHERY 1.5, FIRMSHOP)
-Storage about 64 %. Memory about 24 of 32 KB (WIRES takes 8 of it). Busiest mix tried: 47 % of the chip, limit 60.
+## Room left (HATCHERY 1.6, FIRMSHOP)
+Memory: about 26 of 32 KB (WIRES takes 8 of it). Storage is nearly spoken for: check "% of flash" in the build before adding more than a
+few. After that, sharing WIRES' memory or replacing the least-loved bodies (keep the numbers!) is the way. Chip limit: 60 %.
 Loudness was balanced by measuring, not by ear: believe the owner's ears over the numbers.
