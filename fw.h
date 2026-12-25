@@ -10,6 +10,7 @@
  * The same checks as the kit's tools/flash.py. */
 const char *fw_check(const uint8_t *img, long size);
 void fw_decrypt(const uint8_t *in, uint8_t *out, int n, uint32_t cbc[2]);   /* cbc carries on between calls */
+void fw_encrypt(const uint8_t *in, uint8_t *out, int n, uint32_t cbc[2]);
 extern const uint32_t FW_IV[2];
 
 #define FW_MAX 200

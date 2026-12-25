@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "jt.h"
 #include "log.h"
+#include "shop.h"
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
@@ -170,12 +171,23 @@ void app_press(int b)
         if (b == B_DOWN && shelf_n) at = (at + 1) % shelf_n;
         if (b == B_A && shelf_n) to_info();
         if (b == B_X) { get_start(root_dir, SHELF_PATH); screen = S_GET; since = now_s(); }      /* (one being stopped is seen out first) */
+        if (b == B_Y) { ws_open(root_dir); screen = S_SHOP; }
         if (b == B_B && now_s() - since > .6) open_ = 0;          /* (not from one B too many) */
         break;
     case S_INFO:
         if (b == B_B) to_list();
         if (b == B_A && image && now_s() - since > .4) send();    /* (not from one A too many) */
         break;
+    case S_SHOP: {
+        int r = ws_press(b);
+        if (r == WS_CLOSE) to_list();
+        if (r == WS_MADE) {                     /* straight to its page, where A sends it */
+            to_list();
+            for (int i = 0; i < shelf_n; i++) { const char *d = strrchr(shelf[i].dir, '/'); if (d && !strcmp(d + 1, ws_made())) at = i; }
+            to_info();
+        }
+        break;
+    }
     case S_GET:
         if (get_phase() != G_DONE) { if (b == B_B) { get_stop(); to_list(); } }
         else if (now_s() - since > .4) {
@@ -197,6 +209,7 @@ void app_tick(void)
 {
     double t = now_s();
     static int was_busy;
+    if (screen == S_SHOP) ws_tick();
     if (screen == S_LIST && t - last_scan > 2) look_at_shelf();
     if (screen != S_SEND && t - last_batt > 10) { last_batt = t; battery_read(&percent, &charging); }
     if (screen == S_INFO && t - last_look > 1) { last_look = t; seen = jt_look(); }
@@ -207,6 +220,7 @@ void app_tick(void)
 
 int app_open(void) { return open_; }
 int app_screen(void) { return screen; }
+int app_repeats(int b) { return screen == S_SHOP && ws_repeats(b); }
 
 /* ---------- drawing ---------- */
 static void draw_list(void)
@@ -233,7 +247,7 @@ static void draw_list(void)
     }
     /* more above or below */
     if (shelf_n > 3) g_rect(SW - 10, 100 + 600 * top / shelf_n, 4, 600 * 3 / shelf_n, GLOW, .7f);
-    footer(shelf_n ? "A open    X get new ones    B close" : "X get new ones    B close");
+    footer(shelf_n ? "A open    X get new    Y workshop    B close" : "X get new ones    B close");
 }
 
 static void draw_info(void)
@@ -347,5 +361,5 @@ static void draw_get(void)
 void app_draw(void)
 {
     g_fill(BG);
-    if (screen == S_LIST) draw_list(); else if (screen == S_INFO) draw_info(); else if (screen == S_GET) draw_get(); else draw_send();
+    if (screen == S_LIST) draw_list(); else if (screen == S_INFO) draw_info(); else if (screen == S_GET) draw_get(); else if (screen == S_SHOP) ws_draw(); else draw_send();
 }

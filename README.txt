@@ -9,11 +9,17 @@ Buttons
   D-pad   up and down the list
   A       open a firmware, then send it
   X       get new firmwares over Wi-Fi (on the list)
+  Y       FIRMSHOP, the workshop (on the list)
   B       back (does nothing while a firmware is going across)
 
 New ones over Wi-Fi
   X fetches whatever is new on github.com/waxfangs/hatchery, and new versions of this app too (close it and open it
   again to change over). It only looks when you press X. Folders you made yourself are never touched.
+
+FIRMSHOP, the workshop
+  Up and down choose a slot, left and right change the part. You hear it straight away. Y throws the dice.
+  L1 R1 and L2 R2 are the instrument's two knobs, X touches a key, SELECT presses its SELECT, START its six buttons in turn.
+  A names it (D-pad picks letters) and makes it. It joins the list as a real firmware: press A to send it to the JT.
 
 If it stops partway
   That's fixable. Switch the JT off, hold OSC + SETTINGS, switch it on, and send again.
