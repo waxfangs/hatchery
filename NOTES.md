@@ -1,5 +1,7 @@
 # HATCHERY, notes for whoever works on this next
 
+A new sound or instrument? Read PARTS.md first: we may already have most of it.
+
 | File | What it does |
 |---|---|
 | main.c | window and buttons (the pad as in ROLL) |
