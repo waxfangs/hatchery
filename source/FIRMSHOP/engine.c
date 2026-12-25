@@ -2,7 +2,8 @@
  *
  * How they fit: a BEHAVIOR never makes sound. It moves a few shared things (each note's loudness and
  * octave, bend, heat, cut) and calls poke(). A BODY turns those into sound. HANDS turn knobs and
- * buttons into light, life, character, layers. A FACE watches. So any four work together. */
+ * buttons into light, life, character, layers. A FACE watches. So any of them work together.
+ * UNDER is a second body, beneath the first: quiet, stirred by heat, and left alone long enough it comes up through the mask. */
 #include "engine.h"
 #pragma GCC optimize ("no-tree-loop-distribute-patterns")   /* no memset in there */
 #define RATE 32000.0f
@@ -17,10 +18,10 @@
 #define BITS 20
 #define WIRE 1024                               /* samples of wire: down to 32 Hz */
 
-enum { GLOW, SWARM, CREATURES, STATIC, WIRES, GRAINS };
-enum { TIDES, SLIPS, COINS, CALL, BREATH, WANDER };
+enum { GLOW, SWARM, CREATURES, STATIC, WIRES, GRAINS, EROSION, MAGNET, THROAT, CHAOS, BYTES, SKIN };
+enum { TIDES, SLIPS, COINS, CALL, BREATH, WANDER, HEART, MEMORY };
 enum { GARDENER, CONDUCTOR, SCULPTOR, GAMBLER, STRIKER, SLEEPER };
-enum { EYE, SEA, SPECKS, SCRIPT, ORBITS, STRATA };
+enum { EYE, SEA, SPECKS, SCRIPT, ORBITS, STRATA, CELLS, CRACKS };
 
 typedef struct { float hz, a, vol, v, oct, o, ping; int num, owner, on; uint32_t age; } note_t;
 typedef struct { float age, step, attack, hz, glide, fm, ratio, am, amph, level, now; uint32_t p, m; int on; } call_t;
@@ -43,8 +44,10 @@ static int16_t wire[NOTES][WIRE];
 static float pluck[NOTES], pluck_n[NOTES], wire_y[NOTES], wire_g[NOTES], sub_a[NOTES];
 static uint32_t wire_w, sub_p[NOTES];
 static bit_t bits[BITS];
-static uint8_t past[128];
+static uint8_t past[128], cell[16][64];
 static float past_in, orbit[NOTES];
+static float alone, up_now, next_grain, next_hit;           /* seconds since anyone touched it; how far the underside has risen */
+static int has(int body) { return R.part[P_BODY] == body || R.under == body + 1; }
 static uint8_t script[512];
 static float mx[DUST], my[DUST], vx[DUST], vy[DUST];
 static int penx, peny;
@@ -294,9 +297,9 @@ static void grains(float *b)
 {
     static const float X[LAYERS] = {1, 2, 0.5f, 3, 1.5f, 4}, A[LAYERS] = {1, 0.7f, 1.1f, 0.4f, 0.7f, 0.3f};
     spark *= 0.992f;
-    if ((next_call -= MS) < 0) {
+    if ((next_grain -= MS) < 0) {
         float len = 0.45f * exp2f_(-4.2f * chr_now) * (0.6f + 0.8f * rnd());
-        next_call = len * (0.5f + rnd()) / (3 + 13 * life + 10 * spark);
+        next_grain = len * (0.5f + rnd()) / (3 + 13 * life + 10 * spark);
         int k = some();
         float total = 0, r;
         for (int i = 0; i < LAYERS; i++) total += layer[i] * A[i];
@@ -327,15 +330,210 @@ static void grains(float *b)
     }
 }
 
+/* ---- erosion: twelve points joined by lines, and every time round chance moves them a little.
+ * A touch makes the wave whole again; after that it only wears (after Xenakis's stochastic synthesis) ---- */
+#define POINTS 12
+static float ea[NOTES][POINTS], ew[NOTES][POINTS], es[NOTES], ex[NOTES], eg[NOTES], ey[NOTES];
+static uint8_t ej[NOTES];
+static void erosion(float *b)
+{
+    float rough = 0.02f + 0.45f * chr_now * chr_now + 0.3f * heat * heat, wear = 0.003f + 0.022f * chr_now * (0.4f + heat);
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float to = n->a * n->v * 0.21f, g = eg[k], d = (to - g) * (1.0f / N);
+        if (to < 1e-5f && g < 1e-5f) continue;
+        float heal = clamp(n->ping - 0.35f, 0, 1) * 0.3f, x = ex[k], y = ey[k], hz = clamp(pitch(n), 20, 2400) * (1 / RATE);
+        int j = ej[k];
+        if (es[k] < 0.2f) { es[k] = 1; for (int i = 0; i < POINTS; i++) { ew[k][i] = 1.0f / POINTS; ea[k][i] = 0; } heal = 1; }
+        float A = ea[k][j] * layer[j % LAYERS], B = ea[k][(j + 1) % POINTS] * layer[(j + 1) % POINTS % LAYERS], dx = hz * es[k] / ew[k][j];
+        for (int i = 0; i < N; i++) {
+            x += dx;
+            if (x >= 1) {
+                x -= 1; if (x > 1) x = 0.5f;
+                float a = ea[k][j] + (rnd() - 0.5f) * rough, w = ew[k][j] + (rnd() - 0.5f) * wear;
+                a += (sine[j * 512 / POINTS] - a) * heal; w += (1.0f / POINTS - w) * (0.0005f + heal);
+                if (a > 1) a = 2 - a;
+                if (a < -1) a = -2 - a;
+                w = clamp(w, 0.012f, 0.3f);
+                es[k] += w - ew[k][j]; ea[k][j] = a; ew[k][j] = w;
+                if (++j == POINTS) j = 0;
+                A = ea[k][j] * layer[j % LAYERS]; B = ea[k][(j + 1) % POINTS] * layer[(j + 1) % POINTS % LAYERS]; dx = hz * es[k] / ew[k][j];
+            }
+            g += d;
+            y += (A + (B - A) * x - y) * 0.6f;
+            b[i] += g * y;
+        }
+        ex[k] = x; ey[k] = y; ej[k] = (uint8_t)j; eg[k] = g;
+    }
+}
+
+/* ---- magnet: four tones to a note that would each rather go their own way, and a pull that comes and goes.
+ * Held, they're one voice. Let go, they fall apart into beating (Kuramoto's coupled oscillators) ---- */
+static uint32_t mp[NOTES][4];
+static float mgain[NOTES][4], grip[NOTES], ring_a;
+static void magnet(float *b)
+{
+    float low[N], spread = 0.004f + 0.075f * chr_now * chr_now + 0.03f * shake;
+    for (int i = 0; i < N; i++) low[i] = 0;
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float to = n->a * n->v * 0.075f, hz = pitch(n), sx = 0, sy = 0;
+        if (to < 1e-5f && mgain[k][0] < 1e-5f) continue;
+        float want = clamp(0.5f + 0.75f * sin1(t * (0.021f + 0.05f * life) * (1 + detune[k]) + detune[k + 4]) - 0.7f * heat + n->ping, 0, 1);
+        grip[k] += (want - grip[k]) * 0.002f;
+        for (int j = 0; j < 4; j++) { sx += S(mp[k][j] + 0x40000000u); sy += S(mp[k][j]); }
+        float pull = grip[k] * grip[k] * (hz * spread * 1.2f + 3) * 0.5f;
+        for (int j = 0; j < 4; j++) {
+            uint32_t p = mp[k][j];
+            float c = S(p + 0x40000000u), s = S(p), way = ((float)j - 1.5f) * 0.66f + (detune[(k * 4 + j) % FLIES] - 0.5f) * 0.7f;
+            uint32_t dp = inc(hz * (1 + spread * way) + pull * (sy * c - sx * s));
+            float v = mgain[k][j], d = (to * layer[j] - v) * (1.0f / N), h = 0.25f + 0.5f * layer[4] * (1 - grip[k]);
+            for (int i = 0; i < N; i++) { p += dp; v += d; float o = v * (S(p) + h * S(p * 2 + p)); b[i] += o; low[i] += o; }
+            mp[k][j] = p; mgain[k][j] = v;
+        }
+    }
+    float ra = layer[5] * (0.6f + 5 * heat + 3 * chr_now);  /* when they crowd each other, they growl */
+    for (int i = 0; i < N; i++) { ring_a += (ra - ring_a) * 0.002f; b[i] += ring_a * low[i] * low[i]; }
+}
+
+/* ---- throat: voices with no words, always about to say something ---- */
+static uint32_t tp[NOTES];
+static float tf[NOTES][3], tg[NOTES], air[NOTES], say[NOTES];
+static uint8_t vowel[NOTES], odd[NOTES];
+static void throat(float *b)
+{
+    static const float V[6][3] = {{730, 1090, 2440}, {500, 850, 2400}, {320, 800, 2250}, {530, 1840, 2480}, {290, 2250, 2950}, {460, 1250, 1700}};
+    static const float L[3] = {1, 0.6f, 0.32f};
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float to = n->a * n->v * 0.30f, g = tg[k], d = (to - g) * (1.0f / N);
+        if (to < 1e-5f && g < 1e-5f) continue;
+        if ((say[k] -= MS) < 0 || (n->ping > 0.45f && say[k] > 0.25f)) { say[k] = (0.12f + 3.2f * rnd()) * (1.4f - chr_now) * (1.3f - life * 0.8f); vowel[k] = (uint8_t)(rnd() * 5.99f); }
+        float hz = clamp(pitch(n), 20, 1500), size = 0.88f + 0.3f * detune[k], move = 0.0025f + 0.02f * chr_now, r[3];
+        while (hz > 420) hz *= 0.5f;                        /* throats are only so small */
+        hz *= 1 + 0.008f * sin1(t * (4.6f + detune[k])) * clamp(sin1(t * 0.07f + detune[k]), 0, 1);
+        for (int j = 0; j < 3; j++) { tf[k][j] += (V[vowel[k]][j] * size - tf[k][j]) * (tf[k][j] < 1 ? 1 : move); r[j] = tf[k][j] / hz; }
+        float br = layer[3] * (0.05f + 0.25f * heat + 0.15f * chr_now), croak = layer[5] * clamp(chr_now * 0.8f + heat - 0.35f, 0, 0.8f), hum = 0.35f * layer[4], y = air[k];
+        float l0 = L[0] * layer[0], l1 = L[1] * layer[1], l2 = L[2] * layer[2], beat = odd[k] ? 1 - croak : 1;
+        uint32_t p = tp[k], dp = inc(hz);
+        for (int i = 0; i < N; i++) {
+            uint32_t was = p;
+            p += dp; g += d;
+            if (p < was) { odd[k] ^= 1; beat = odd[k] ? 1 - croak : 1; }
+            float x = (float)(p >> 8) * (1 / 16777216.0f), w = (1 - x) * (1 - x) * (x < 0.08f ? x * 12.5f : 1) * beat;
+            float q = x * 65536.0f;                         /* each formant starts over with every pulse */
+            float o = l0 * S((uint32_t)(q * r[0]) << 16) + l1 * S((uint32_t)(q * r[1]) << 16) + l2 * S((uint32_t)(q * r[2]) << 16);
+            y += ((rnd() * 2 - 1) - y) * 0.5f;
+            b[i] += g * (w * (o + br * y * 3) + hum * S(p));
+        }
+        tp[k] = p; tg[k] = g; air[k] = y;
+    }
+}
+
+/* ---- chaos: two waves that each bend the other. Calm, it's a note. A little more and it's weather ---- */
+static uint32_t cp[NOTES], cq[NOTES];
+static float cx[NOTES], cy[NOTES], cg[NOTES], cb[NOTES], logi[NOTES], c_in[NOTES];
+static void chaos(float *b)
+{
+    static const float RT[4] = {1.5f, 2, 1.41421f, 0.5f};
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float to = n->a * n->v * 0.17f, g = cg[k], d = (to - g) * (1.0f / N);
+        if (to < 1e-5f && g < 1e-5f) continue;
+        if ((c_in[k] -= MS) < 0) {                          /* the logistic map decides how close to the edge */
+            c_in[k] = 0.09f + (1.2f - life) * 1.1f * (0.4f + detune[k]);
+            float m = logi[k]; if (m < 0.01f || m > 0.99f) m = 0.31f + 0.3f * rnd();
+            logi[k] = (3.3f + 0.69f * clamp(chr_now + 0.4f * heat, 0, 1)) * m * (1 - m);
+        }
+        float want = 0.05f + (0.10f + 0.42f * chr_now) * (layer[4] * logi[k] + 0.5f * (1 - layer[4])) + 0.30f * heat * heat + 0.12f * n->ping;
+        cb[k] += (want - cb[k]) * 0.012f;
+        float x = cx[k], y = cy[k], q = cb[k] * (PH / 256), l0 = layer[0], l1 = layer[1] * 0.7f, l2 = layer[2] * 0.8f, l3 = layer[3] * 0.5f, rough = 0.5f + 0.5f * layer[5];
+        uint32_t p = cp[k], u = cq[k], dp = inc(pitch(n)), du = inc(pitch(n) * RT[(R.seed >> (k * 2)) & 3]);
+        for (int i = 0; i < N; i++) {
+            p += dp; u += du; g += d;
+            x += (S(p + ((uint32_t)(int32_t)(q * y) << 8)) - x) * rough;
+            y += (S(u + ((uint32_t)(int32_t)(q * x) << 8)) - y) * rough;
+            b[i] += g * (l0 * x + l1 * y + l2 * x * y + l3 * S(p >> 1));
+        }
+        cp[k] = p; cq[k] = u; cx[k] = x; cy[k] = y; cg[k] = g;
+    }
+}
+
+/* ---- bytes: a counter goes up, a short sum is done on it, and that's the music ---- */
+static uint32_t bt[NOTES];
+static float bf[NOTES], bgain[NOTES], by[NOTES], b_in[NOTES];
+static uint8_t sum[NOTES];
+static void bytes(float *b)
+{
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float to = n->a * n->v * 0.16f, g = bgain[k], d = (to - g) * (1.0f / N);
+        if (to < 1e-5f && g < 1e-5f) continue;
+        if ((b_in[k] -= MS) < 0 || (n->ping > 0.7f && b_in[k] > 0.6f)) {
+            b_in[k] = (0.5f + 7 * rnd()) * (1.3f - life);
+            int s = (int)(rnd() * 5.99f);
+            for (int i = 0; i < LAYERS && layer[s] < 0.5f; i++) s = (s + 1) % LAYERS;
+            sum[k] = (uint8_t)s;
+            if (rnd() < 0.3f + 0.4f * chr_now) bt[k] = (uint32_t)(rnd() * 1e6f);
+        }
+        float f = bf[k], step = clamp(pitch(n), 10, 1200) * (256 / RATE), y = by[k], lp = 0.12f + 0.55f * chr_now + 0.25f * heat, on = clamp(layer[sum[k]] * 1.5f, 0, 1);
+        if (lp > 0.95f) lp = 0.95f;
+        uint32_t c = bt[k], s = sum[k], sh = 9 - (uint32_t)(chr_now * 3.5f);
+        for (int i = 0; i < N; i++) {
+            f += step; uint32_t up_ = (uint32_t)f; f -= (float)up_; c += up_; g += d;
+            uint32_t v;
+            switch (s) {
+            case 0: v = c & (c >> (sh - 1)); break;
+            case 1: v = c * (1 + ((c >> (sh + 2)) & 3)); break;
+            case 2: v = (c ^ (c >> (sh - 2))) + (c >> 1); break;
+            case 3: v = (c * 3 & c >> sh) | (c & c >> (sh + 1)); break;
+            case 4: v = (c >> 1) * ((c >> (sh + 1) ^ c >> (sh + 3)) & 7); break;
+            default: v = (c | c >> (sh + 1)) ^ (c * 2 & c >> (sh - 1));
+            }
+            y += ((float)(int)(v & 255) * (1 / 127.5f) - 1 - y) * lp;
+            b[i] += g * on * y;
+        }
+        bt[k] = c; bf[k] = f; by[k] = y; bgain[k] = g;
+    }
+}
+
+/* ---- skin: something stretched, and struck. Character: from drum hide to sheet metal; it tightens when hit ---- */
+static reson_t mode[NOTES][LAYERS];
+static float hit[NOTES], soft[NOTES];
+static void skin(float *b)
+{
+    static const float D[LAYERS] = {1, 1.594f, 2.136f, 2.653f, 3.156f, 4.06f}, M[LAYERS] = {1, 2.757f, 3.9f, 5.404f, 7.1f, 8.933f};
+    if ((next_hit -= MS) < 0) { next_hit = (0.25f + 4 * rnd() * rnd()) / (0.3f + 2.5f * life * life + heat); int k = some(); if (k >= 0) hit[k] = 0.25f + 0.6f * rnd(); }
+    float metal = clamp(chr_now * 1.3f - 0.1f, 0, 1);
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float in[N], brush = n->a * n->v * (0.0025f + 0.02f * heat), h = hit[k] * n->a, q = soft[k];
+        if (n->a < 1e-4f && hit[k] < 1e-4f) { for (int j = 0; j < LAYERS; j++) mode[k][j].y1 = mode[k][j].y2 = 0; continue; }
+        for (int i = 0; i < N; i++) { float s = rnd() * 2 - 1; q += (s * (h + brush) - q) * 0.45f; in[i] = q; h *= 0.992f; }
+        hit[k] *= 0.77f; soft[k] = q;
+        float hz = pitch(n) * (1 + 0.10f * n->ping * (1 - metal * 0.7f));
+        for (int j = 0; j < LAYERS; j++) {
+            reson_t *r = &mode[k][j];
+            float f = hz * (D[j] + (M[j] - D[j]) * metal) * (1 + 0.02f * (detune[j] - 0.5f));
+            if (f > 9000) f = 9000;
+            float w = f * (1 / RATE), T = (0.16f + 2.6f * metal * metal + 0.5f * life) / (1 + 0.35f * (float)j), ring = 1 - 1 / (T * RATE), y1 = r->y1, y2 = r->y2;
+            float b1 = 2 * ring * sin1(w + 0.25f), b2 = -ring * ring, gin = sin1(w) * layer[j] * 0.42f / (1 + 0.45f * (float)j), v = 0.35f + 0.65f * n->v;
+            for (int i = 0; i < N; i++) { float y = in[i] * gin + b1 * y1 + b2 * y2; y2 = y1; y1 = y; b[i] += y * v; }
+            r->y1 = y1; r->y2 = y2;
+        }
+    }
+}
+
 /* ================= BEHAVIORS ================= */
 static void poke(int k, float how)                          /* something happens to note k */
 {
     if (k < 0 || !note[k].on) return;
     pokes++;
     note[k].ping = clamp(note[k].ping + how, 0, 1);
-    if (R.part[P_BODY] == CREATURES) hatch(k, 0.5f + 0.5f * how);
-    if (R.part[P_BODY] == WIRES) strum(k, 0.4f + 0.6f * how);
-    if (R.part[P_BODY] == STATIC || R.part[P_BODY] == GRAINS) spark = clamp(spark + how, 0, 1.5f);
+    if (has(CREATURES)) hatch(k, 0.5f + 0.5f * how);
+    if (has(SKIN)) hit[k] = 0.4f + 0.8f * how;
+    if (has(WIRES)) strum(k, 0.4f + 0.6f * how);
+    if (has(STATIC) || has(GRAINS)) spark = clamp(spark + how, 0, 1.5f);
 }
 static float timer, act;                                    /* act: how far into whatever is going on */
 static int step, steps, answering, rhythm[6];
@@ -425,6 +623,35 @@ static void wander(void)                                    /* one note at a tim
     }
 }
 
+static void heart(void)                                     /* two beats and a wait. It quickens, and now and then it misses */
+{
+    timer += MS / (2.4f - 1.95f * life + 0.25f * sin1(t * 0.043f));
+    if (timer >= 1) { timer -= 1; step = rnd() < 0.09f ? 2 : 0; steps = some(); }
+    if (step == 0) { step = 1; act = 1; heat = 0.65f; poke(steps, 0.9f); }
+    if (step == 1 && timer > 0.27f) { step = 2; act = 0.75f; poke(some(), 0.6f); }
+    act *= 0.9972f; heat += (0.1f - heat) * 0.003f;
+    for (int i = 0; i < NOTES; i++) note[i].vol = clamp(0.07f + act, 0, 1);
+    cut = -0.9f + 1.5f * act; bend_to = 0;
+}
+static uint8_t tune_n[8], tune_o[8], tune_g[8];
+static void memory(void)                                    /* the same few notes round and round, misremembered a little each time */
+{
+    if ((timer -= MS) >= 0) return;
+    static const float O[4] = {0, 1, 0.58496f, -1};
+    if (!steps) { steps = 5 + (int)(rnd() * 3.9f); for (int i = 0; i < 8; i++) { tune_n[i] = (uint8_t)(rnd() * 3.99f); tune_o[i] = rnd() < 0.7f ? 0 : (uint8_t)(rnd() * 3.99f); tune_g[i] = (uint8_t)(1 + rnd() * 2.99f); } }
+    if (step >= steps) {
+        int i = (int)(rnd() * 7.99f), w = (int)(rnd() * 3);
+        if (w == 0) tune_n[i] = (uint8_t)(rnd() * 3.99f); else if (w == 1) tune_o[i] = (uint8_t)(rnd() * 3.99f); else tune_g[i] = (uint8_t)(1 + rnd() * 2.99f);
+        step = 0;
+    }
+    int c = sounding(), k = -1;
+    if (c) { c = tune_n[step] % c; for (int i = 0; i < NOTES; i++) if (note[i].on && c-- == 0) k = i; }
+    for (int i = 0; i < NOTES; i++) note[i].vol = i == k ? 1 : 0.16f;
+    if (k >= 0) { note[k].oct = O[tune_o[step]]; poke(k, 0.7f); }
+    heat = 0.2f + 0.05f * (float)step; cut = 0.5f - 0.12f * (float)step; bend_to = 0;
+    timer = (0.44f - 0.33f * life) * (float)tune_g[step++];
+}
+
 /* ================= HANDS ================= */
 static const int8_t SCALE[4][5] = {{0, 2, 5, 7, 9}, {0, 3, 5, 7, 10}, {0, 1, 5, 7, 8}, {0, 2, 6, 7, 11}};
 static void lift(int owner) { for (int i = 0; i < NOTES; i++) if (note[i].on && note[i].owner == owner) note[i].on = 0; }
@@ -448,6 +675,7 @@ static void reroll(int i)                                   /* note i goes somew
 }
 void shop_note(int num, int down)
 {
+    alone = 0;
     static const int8_t C[7][2] = {{0, 0}, {7, 12}, {3, 10}, {5, 7}, {4, 11}, {2, 7}, {-12, 7}};
     if (R.part[P_HANDS] == CONDUCTOR) {
         if (!down) { lift(num); return; }
@@ -464,6 +692,8 @@ void shop_midi(int num, int down)
 }
 void shop_knobs(float a, float b)
 {
+    float m = a + b - knobA - knobB;
+    if (m > 0.004f || m < -0.004f) alone = 0;
     knobA = clamp(a, 0, 1); knobB = clamp(b, 0, 1);
     switch (R.part[P_HANDS]) {
     case STRIKER: light = knobA; chr = knobB; break;
@@ -474,6 +704,7 @@ void shop_knobs(float a, float b)
 }
 void shop_turn(int s)
 {
+    alone = 0;
     switch (R.part[P_HANDS]) {
     case GARDENER: chr = clamp(chr + 0.08f * (float)s, 0, 1); break;
     case STRIKER: life = clamp(life + 0.06f * (float)s, 0, 1); break;
@@ -489,6 +720,7 @@ void shop_turn(int s)
 }
 void shop_press(void)
 {
+    alone = 0;
     switch (R.part[P_HANDS]) {
     case CONDUCTOR: for (int i = 0; i < NOTES; i++) note[i].on = 0; transpose = 0; break;
     case GAMBLER:                                           /* everything at once, and it always ends up with company */
@@ -502,6 +734,7 @@ void shop_button(int w, int down)
 {
     uint8_t bit = (uint8_t)(1u << w);
     int h = R.part[P_HANDS];
+    alone = 0;
     if (down) held |= bit; else held &= (uint8_t)~bit;
     if (h == SCULPTOR) { if (down && w == 3) { shake = 1; for (int i = 0; i < NOTES; i++) poke(i, 1); } return; }
     if (h == STRIKER) {                                     /* four notes, everything, and a hand laid flat */
@@ -545,11 +778,15 @@ static void sleep_(void)                                    /* the sleeper plant
 /* ================= all together ================= */
 void shop_start(const recipe_t *r, float fade)
 {
-    static char *const z[] = {(char *)note, (char *)fly, (char *)calls, (char *)res, (char *)script, (char *)ga, (char *)gp, (char *)bed_a, (char *)layer, (char *)wire, (char *)pluck, (char *)pluck_n, (char *)wire_y, (char *)wire_g, (char *)sub_a, (char *)bits, (char *)past};
-    static const unsigned zs[] = {sizeof note, sizeof fly, sizeof calls, sizeof res, sizeof script, sizeof ga, sizeof gp, sizeof bed_a, sizeof layer, sizeof wire, sizeof pluck, sizeof pluck_n, sizeof wire_y, sizeof wire_g, sizeof sub_a, sizeof bits, sizeof past};
+    static char *const z[] = {(char *)note, (char *)fly, (char *)calls, (char *)res, (char *)script, (char *)ga, (char *)gp, (char *)bed_a, (char *)layer, (char *)wire, (char *)pluck, (char *)pluck_n, (char *)wire_y, (char *)wire_g, (char *)sub_a, (char *)bits, (char *)past,
+        (char *)es, (char *)eg, (char *)mgain, (char *)tg, (char *)tf, (char *)cg, (char *)bgain, (char *)mode, (char *)hit, (char *)cell};
+    static const unsigned zs[] = {sizeof note, sizeof fly, sizeof calls, sizeof res, sizeof script, sizeof ga, sizeof gp, sizeof bed_a, sizeof layer, sizeof wire, sizeof pluck, sizeof pluck_n, sizeof wire_y, sizeof wire_g, sizeof sub_a, sizeof bits, sizeof past,
+        sizeof es, sizeof eg, sizeof mgain, sizeof tg, sizeof tf, sizeof cg, sizeof bgain, sizeof mode, sizeof hit, sizeof cell};
     for (unsigned i = 0; i < sizeof zs / sizeof *zs; i++) for (volatile char *p = z[i], *e = z[i] + zs[i]; p < e;) *p++ = 0;
     R = *r;
-    for (int i = 0; i < P_SORTS; i++) if (R.part[i] >= SHOP_PARTS) R.part[i] = 0;
+    static const uint8_t many[P_SORTS] = {SHOP_BODIES, SHOP_BEHAVIORS, SHOP_HANDS, SHOP_FACES};
+    for (int i = 0; i < P_SORTS; i++) if (R.part[i] >= many[i]) R.part[i] = 0;
+    if (R.under > SHOP_BODIES || R.under == R.part[P_BODY] + 1) R.under = 0;       /* a body can't be under itself */
     for (int i = 0; i <= 512; i++) sine[i] = sin1((float)(i & 511) * (1 / 512.0f));
     rs = R.seed ^ 0x51DE9001u; if (!rs) rs = 1;
     rs2 = rs * 31;
@@ -559,19 +796,31 @@ void shop_start(const recipe_t *r, float fade)
     light = 0.55f; life = 0.5f; chr = 0.15f + 0.4f * rnd(); chr_now = chr; swell = 0.6f;
     bend = bend_to = hand_bend = cut = luck_light = fear = shake = 0; heat = 0.3f; hush = 1; cut_now = 4; level = 0;
     timer = 1; act = 0; step = steps = answering = 0; t = slow = 0; next_call = 0.3f; data_in = 2; data_n = 0; data_a = data_now = 0; spark = 0; sand_now = 0; hiss_a = 0;
-    glide = 0.15f; dream = 0.5f; dream_len = 24; next_pluck = 0.4f; past_in = 0;
+    glide = 0.15f; dream = 0.5f; dream_len = 24; next_pluck = 0.4f; past_in = 0; alone = up_now = 0; next_grain = next_hit = 0.3f;
+    for (int i = 0; i < 128; i++) past[i] = (uint8_t)(5 + 3 * sin1((float)i * 0.013f + detune[0]) + 2 * sin1((float)i * 0.037f));
+    for (int i = 0; i < 260; i++) cell[(int)(rnd2() * 15.9f)][(int)(rnd2() * 63.9f)] = 1;
     up = 0; up_step = MS / fade; penx = peny = 0;
     for (int i = 0; i < DUST; i++) { mx[i] = rnd2() * 127; my[i] = rnd2() * 31; vx[i] = vy[i] = 0; }
 }
 
 static float dc;
+static const float LOUD[SHOP_BODIES] = {1.5f, 1.55f, 1.8f, 1.15f, 2.1f, 1.7f, 1.5f, 1.05f, 1.75f, 1.5f, 2.2f, 0.42f};
+static void sound_of(int body, float *b)
+{
+    switch (body) {
+    case GLOW: glow(b); break;         case SWARM: swarm(b); break;     case CREATURES: creatures(b); break;
+    case STATIC: static_(b); break;    case WIRES: wires(b); break;     case GRAINS: grains(b); break;
+    case EROSION: erosion(b); break;   case MAGNET: magnet(b); break;   case THROAT: throat(b); break;
+    case CHAOS: chaos(b); break;       case BYTES: bytes(b); break;     default: skin(b);
+    }
+}
 void shop_render(int16_t *out)
 {
     float b[N];
     int freeze = R.part[P_HANDS] == SCULPTOR && (held & 1);
     for (int i = 0; i < N; i++) b[i] = 0;
     t += MS; if (t > 3600) t -= 3600;
-    if (!freeze) switch (R.part[P_BEHAVIOR]) { case TIDES: tides(); break; case SLIPS: slips(); break; case COINS: coins(); break; case CALL: call(); break; case BREATH: breath(); break; default: wander(); }
+    if (!freeze) switch (R.part[P_BEHAVIOR]) { case TIDES: tides(); break; case SLIPS: slips(); break; case COINS: coins(); break; case CALL: call(); break; case BREATH: breath(); break; case WANDER: wander(); break; case HEART: heart(); break; default: memory(); }
     if (R.part[P_HANDS] == SLEEPER) sleep_();
     fear = fear > 0 ? fear - MS / 9 : 0;
     shake *= 0.9985f;
@@ -596,11 +845,23 @@ void shop_render(int16_t *out)
         n->o += (n->oct - n->o) * glide;
         n->ping *= 0.9955f;
     }
-    switch (R.part[P_BODY]) { case GLOW: glow(b); break; case SWARM: swarm(b); break; case CREATURES: creatures(b); break; case STATIC: static_(b); break; case WIRES: wires(b); break; default: grains(b); }
+    sound_of(R.part[P_BODY], b);
+    if (R.under) {
+        float u[N], keep = bend, rise = clamp((alone - 18) * (1 / 40.0f), 0, 1);
+        for (int i = 0; i < N; i++) u[i] = 0;
+        alone += MS; if (alone > 999) alone = 999;
+        rise *= 0.55f + 0.45f * sin1(t * 0.027f);           /* it comes up in waves, not once and for all */
+        float want_ = clamp(0.2f + 0.45f * heat * heat + 0.65f * rise + 0.3f * shake, 0, 0.95f);
+        up_now += (want_ - up_now) * (want_ > up_now ? 0.0012f : 0.0006f);
+        if (R.seed & 1) bend -= 1;                          /* half of them live an octave down */
+        sound_of(R.under - 1, u);
+        bend = keep;
+        float gb = LOUD[R.part[P_BODY]] * (1.05f - 0.6f * up_now), gu = LOUD[R.under - 1] * up_now;
+        for (int i = 0; i < N; i++) b[i] = b[i] * gb + u[i] * gu;
+    } else for (int i = 0; i < N; i++) b[i] *= LOUD[R.part[P_BODY]];
 
-    static const float LOUD[SHOP_PARTS] = {1.5f, 1.55f, 1.8f, 1.15f, 2.1f, 1.7f};
     if (up < 1) up += up_step;
-    float g = LOUD[R.part[P_BODY]] * hush * (up < 1 ? up * up : 1), top = 0;
+    float g = hush * (up < 1 ? up * up : 1), top = 0;
     for (int i = 0; i < N; i++) {
         dc += (b[i] - dc) * 0.002f;
         float y = clip((b[i] - dc) * g), a = y < 0 ? -y : y;
@@ -745,11 +1006,42 @@ static void strata(float d)                                 /* the sound settles
         }
     }
 }
+static void cells(float d, int poked)                       /* small lives. Each new sound drops a few more in the dish */
+{
+    for (int k = 0; k < 2 && poked; k++) { int x = 4 + (int)(rnd2() * 55), y = 2 + (int)(rnd2() * 11); for (int j = 0; j < 4; j++) for (int i = 0; i < 5; i++) if (rnd2() < 0.55f) cell[(y + j) & 15][(x + i) & 63] = 1; }
+    past_in += d;
+    if (past_in > 0.13f) {
+        past_in = 0;
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 64; x++) {
+            int c = 0;
+            for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) if (i || j) c += cell[(y + j) & 15][(x + i) & 63] & 1;
+            if (c == 3 || (c == 2 && (cell[y][x] & 1))) cell[y][x] |= 2;
+        }
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 64; x++) cell[y][x] >>= 1;
+    }
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 64; x++) if (cell[y][x] & 1) { dot(x * 2, y * 2, 1); dot(x * 2 + 1, y * 2, 1); dot(x * 2, y * 2 + 1, 1); if (seen_level > 0.25f) dot(x * 2 + 1, y * 2 + 1, 1); }
+}
+static void cracks(int poked)                               /* it splits when something happens, and heals while you wait */
+{
+    if (poked) {
+        float x = rnd2() * 128, y = rnd2() < 0.5f ? 31 : 0, a = y > 1 ? 0.5f : 0;
+        int n = 12 + (int)(rnd2() * 26 + 24 * heat);
+        for (int i = 0; i < n; i++) {
+            float go_ = a + (rnd2() - 0.5f) * 0.42f;
+            for (int j = 0; j < 3; j++) { x += sin1(go_); y += sin1(go_ + 0.25f); ink((int)x, (int)y); if (i < 4) ink((int)x + 1, (int)y); }
+            if (rnd2() < 0.12f) { float bx = x, by_ = y, ba = go_ + (rnd2() < 0.5f ? 0.14f : -0.14f); for (int j = 0; j < 9; j++) { bx += sin1(ba); by_ += sin1(ba + 0.25f); ink((int)bx, (int)by_); } }
+        }
+    }
+    for (int i = 0; i < 9; i++) script[(int)(rnd2() * 511.9f)] &= (uint8_t)~(1u << (int)(rnd2() * 7.9f));
+    for (int i = 0; i < 512; i++) shop_screen[i] = script[i];
+    int h = (int)(seen_level * 13);                         /* and light gets out from underneath */
+    for (int i = 0; i < h * 6; i++) { int x = (int)(rnd2() * 127.9f), y = 31 - (int)(rnd2() * rnd2() * (float)h); dot(x, y, 1); }
+}
 void shop_draw(float d)
 {
     int poked = pokes != seen_pokes;
     seen_pokes = pokes; seen_level = level; T += d;
     if (T > 3600) T -= 3600;
     for (int i = 0; i < 512; i++) shop_screen[i] = 0;
-    switch (R.part[P_FACE]) { case EYE: eye(d, poked); break; case SEA: sea(poked); break; case SPECKS: specks(d, poked); break; case SCRIPT: write_(d, poked); break; case ORBITS: orbits(); break; default: strata(d); }
+    switch (R.part[P_FACE]) { case EYE: eye(d, poked); break; case SEA: sea(poked); break; case SPECKS: specks(d, poked); break; case SCRIPT: write_(d, poked); break; case ORBITS: orbits(); break; case STRATA: strata(d); break; case CELLS: cells(d, poked); break; default: cracks(poked); }
 }

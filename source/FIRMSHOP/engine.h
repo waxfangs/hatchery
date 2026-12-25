@@ -3,8 +3,11 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 #include <stdint.h>
-#define SHOP_MAGIC "FIRMSHOP-RECIPE2"        /* raise the number whenever parts are added, or change place or meaning */
-#define SHOP_PARTS 6                         /* of each sort */
+#define SHOP_MAGIC "FIRMSHOP-RECIPE3"        /* raise the number whenever parts are added, or change place or meaning */
+#define SHOP_BODIES 12
+#define SHOP_BEHAVIORS 8
+#define SHOP_HANDS 6
+#define SHOP_FACES 8
 #define SHOP_BLOCK 32                        /* samples, 1 ms */
 enum { P_BODY, P_BEHAVIOR, P_HANDS, P_FACE, P_SORTS };
 typedef struct {
@@ -12,6 +15,7 @@ typedef struct {
     uint8_t part[P_SORTS];
     uint32_t seed;                           /* small differences: no two are quite alike */
     char name[12];                           /* ends with a 0 */
+    uint8_t under, spare[3];                 /* the body underneath, plus 1. 0: nothing there. (Recipes before 3 end at the name) */
 } recipe_t;
 
 void shop_start(const recipe_t *r, float fade_seconds);

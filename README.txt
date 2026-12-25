@@ -17,7 +17,9 @@ New ones over Wi-Fi
   again to change over). It only looks when you press X. Folders you made yourself are never touched.
 
 FIRMSHOP, the workshop
-  Up and down choose a slot, left and right change the part. You hear it straight away. Y throws the dice.
+  Up and down choose a slot, left and right change the part. You hear it straight away.
+  UNDER is a second sound beneath the first: it stirs when you push, and comes up when you leave the instrument alone.
+  Y throws the dice.
   SELECT keeps the part you're on, so the dice leave it alone. ROLLS, at the bottom, goes back through earlier throws.
   L1 R1 and L2 R2 are the instrument's two knobs, X touches a key, START presses its buttons in turn, then its SELECT.
   A names it (D-pad picks letters) and makes it. It joins the list as a real firmware: press A to send it to the JT,

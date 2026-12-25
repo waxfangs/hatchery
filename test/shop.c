@@ -57,10 +57,10 @@ int main(int c, char **v)
         FILE *f = fopen(v[1], "rb"); OK(f && fread(t, 1, FW_SIZE, f) == FW_SIZE); if (f) fclose(f);
         k[0] = FW_IV[0]; k[1] = FW_IV[1]; fw_decrypt(t, b, FW_SIZE, k);
         int d = 0; for (int i = 0; i < FW_SIZE; i++) d += a[i] != b[i];
-        OK(d > 2 && d <= 24);
-        static const uint8_t part[4] = { 5, 4, 5, 4 };
-        OK(!ws_stamp(img, part, 5, "AGAIN"));   /* a made one can be made over */
-        img[5000] ^= 1; OK(ws_stamp(img, part, 5, "X"));
+        OK(d > 2 && d <= 28);
+        static const uint8_t part[4] = { 11, 7, 5, 7 };
+        OK(!ws_stamp(img, part, 8, 5, "AGAIN"));   /* a made one can be made over */
+        img[5000] ^= 1; OK(ws_stamp(img, part, 8, 5, "X"));
         free(img);
     }
     /* back on the bench, changed, and the first one stays */
@@ -71,7 +71,7 @@ int main(int c, char **v)
     char was[200], now[200];
     app_press(B_Y); app_press(B_B); bench(dir, was);
     app_press(B_Y); app_press(B_SELECT); shot("w6-kept");
-    for (int i = 0; i < 12; i++) { app_press(B_Y); hear(60); app_press(B_B); bench(dir, now); OK(now[2] == was[2] && strcmp(now, was)); app_press(B_Y); }
+    for (int i = 0; i < 12; i++) { app_press(B_Y); hear(60); app_press(B_B); bench(dir, now); OK(strcmp(now, was)); { int u, a, v2, a2; sscanf(was, "3 %d %d", &u, &a); OK(sscanf(now, "3 %d %d", &v2, &a2) == 2 && a == a2 && v2 != a2 + 1); } app_press(B_Y); }
     app_press(B_SELECT); app_press(B_UP);
     for (int i = 0; i < 12; i++) { app_press(B_LEFT); hear(20); }
     shot("w7-rolls"); app_press(B_B); bench(dir, now); OK(!strcmp(now, was));

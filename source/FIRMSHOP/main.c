@@ -7,7 +7,7 @@
 #include "jt4000.h"
 #include "engine.h"
 
-__attribute__((used)) const volatile recipe_t recipe = {SHOP_MAGIC, {0, 1, 0, 3}, 1225, "FIRMSHOP"};
+__attribute__((used)) const volatile recipe_t recipe = {SHOP_MAGIC, {0, 1, 0, 3}, 1225, "FIRMSHOP", 4, {0, 0, 0}};
 
 static void render(int16_t *out, int n)
 {

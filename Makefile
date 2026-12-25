@@ -45,7 +45,7 @@ shoptest: test/shop.c $(CORE) $(HDR)
 > $(CC) -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -o $@ test/shop.c $(CORE) -lpthread -lm
 > mkdir -p shots && ./shoptest $(FW) shots
 
-# makes the workshop's instruments without the workshop: ./stamp firmshop.bin body behavior hands face out.bin
+# makes the workshop's instruments without the workshop: ./stamp firmshop.bin body behavior hands face under out.bin
 stamp: test/stamp.c shop.c source/FIRMSHOP/engine.c fw.c gfx.c log.c $(HDR)
 > $(CC) $(CFLAGS) -o $@ test/stamp.c shop.c source/FIRMSHOP/engine.c fw.c gfx.c log.c -lpthread -lm
 
