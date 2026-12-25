@@ -1,6 +1,6 @@
 /* a pretend JT-4000 Micro that Linux itself finds on its USB port, through the kernel's own USB-over-a-socket (vhci).
  * So the real drivers, the real /sys and the real waiting are between it and the app.
- * Needs root and vhci-hcd. ./usbjt start.bin: begins as a synth running that firmware. On Ctrl-C it leaves. */
+ * Needs root and vhci-hcd. ./usbjt start.bin: begins as a synth running that firmware (or in update mode, with UPDATE_MODE set). On Ctrl-C it leaves. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -87,7 +87,7 @@ int main(int c, char **v)
     fw_decrypt(img, jt.flash, FW_SIZE, cb);
     if (getenv("FREEZE_AT")) jt.freeze_at = atoi(getenv("FREEZE_AT"));
     struct sigaction a = { .sa_handler = on_int }; sigaction(SIGINT, &a, NULL); sigaction(SIGTERM, &a, NULL);
-    plug(1);
+    plug(getenv("UPDATE_MODE") == NULL);
     while (!bye) {
         struct pollfd p = { .fd = s, .events = POLLIN };
         if (poll(&p, 1, 200) <= 0) continue;
