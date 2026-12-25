@@ -8,6 +8,8 @@
 | fw.c | is a file safe to send (same checks as the kit's flash.py), and the folders on the card |
 | get.c, net.c, sha.c | X: new firmwares and new app versions from the `shelf` branch, https with Mbed TLS built in (from WAND) |
 | power.c | keeps the Brick awake while sending |
+| shop.c | the workshop (Y): pick four parts, hear them, name it, make it. No SDL; main.c gives it a speaker |
+| source/FIRMSHOP/engine.c | the parts themselves. The same file plays in the workshop and in the synth |
 | gfx.c, fonts.h, battery.c | from WAND |
 
 Rules that matter
@@ -26,3 +28,10 @@ A new app version: raise version.h too, or Bricks won't fetch it. launch.sh swap
 
 Our own firmwares can also live as code: `source/NAME/main.c` plus `firmwares/NAME/` with only the picture and about.txt. GitHub builds the .bin
 with the kit, plays it in the emulator, and stops before the shelf if it crashes or uses over 60 % of the chip. TIDEPOOL works this way.
+
+## FIRMSHOP, the workshop
+One firmware holds every part. Making an instrument copies FIRMSHOP's .bin and overwrites only the recipe in it (`recipe_t`, found by
+its magic), so nothing is compiled and the Brick needs no GitHub for it. The result is an ordinary folder in `firmwares/`, only on that card.
+- A behavior never makes sound and a body never keeps time: they meet in `note[]`, `heat`, `cut`, `bend` and `poke()`.
+- Change what a part number means, or `recipe_t`: raise the number in SHOP_MAGIC. Always raise version.h with engine.c, so both sides change together.
+- `make shoptest FW=firmshop.bin` walks through it; `./stamp` makes one from the command line. GitHub plays 15 combinations in the emulator.

@@ -9,3 +9,5 @@ shots/
 firmwares/STOCK/*.bin
 JT-4000*
 getall
+/shoptest
+/stamp

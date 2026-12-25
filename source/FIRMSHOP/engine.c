@@ -1,0 +1,592 @@
+/* FIRMSHOP: the parts (see engine.h).
+ *
+ * How they fit: a BEHAVIOR never makes sound. It moves a few shared things (each note's loudness and
+ * octave, bend, heat, cut) and calls poke(). A BODY turns those into sound. HANDS turn knobs and
+ * buttons into light, life, character, layers. A FACE watches. So any four work together. */
+#include "engine.h"
+#pragma GCC optimize ("no-tree-loop-distribute-patterns")   /* no memset in there */
+#define RATE 32000.0f
+#define N SHOP_BLOCK
+#define MS 0.001f
+#define PH 4294967296.0f
+#define NOTES 4
+#define LAYERS 6
+#define CALLS 14
+#define FLIES 18
+#define DUST 56
+
+enum { GLOW, SWARM, CREATURES, STATIC };
+enum { TIDES, SLIPS, COINS, CALL };
+enum { GARDENER, CONDUCTOR, SCULPTOR, GAMBLER };
+enum { EYE, SEA, SPECKS, SCRIPT };
+
+typedef struct { float hz, a, vol, v, oct, o, ping; int num, owner, on; uint32_t age; } note_t;
+typedef struct { float age, step, attack, hz, glide, fm, ratio, am, amph, level, now; uint32_t p, m; int on; } call_t;
+typedef struct { uint32_t p; float y, walk, to, amp; } fly_t;
+typedef struct { float y1, y2, b1, b2, g; } reson_t;
+
+static recipe_t R;
+static float sine[513];
+static note_t note[NOTES];
+static uint32_t order, rs, rs2, pokes;
+static float light, life, chr, chr_now, bend, bend_to, hand_bend, heat, cut, hush, luck_light, fear, shake, swell;
+static float knobA, knobB, cut_now, level, up, up_step, t, slow;
+static float layer[LAYERS], detune[FLIES];
+static uint8_t layers, held;
+static int chord, transpose, scale;
+static uint8_t script[512];
+static float mx[DUST], my[DUST], vx[DUST], vy[DUST];
+static int penx, peny;
+
+/* ---- small sums ---- */
+static float rnd(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return (float)(rs >> 8) * (1 / 16777216.0f); }
+static float rnd2(void) { rs2 = rs2 * 1664525u + 1013904223u; return (float)(rs2 >> 8) * (1 / 16777216.0f); }   /* the face has its own */
+static float clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+static float exp2f_(float x)
+{
+    int i = (int)x; if (x < (float)i) i--;
+    float f = x - (float)i, r = 1 + f * (0.693147f + f * (0.240227f + f * (0.0555f + f * 0.00968f)));
+    for (; i > 0; i--) r *= 2;
+    for (; i < 0; i++) r *= 0.5f;
+    return r;
+}
+static float sin1(float x)                                  /* one turn = 1 */
+{
+    x -= (float)(int)x; if (x < 0) x += 1;
+    float a = 2 * x - 1, b = a < 0 ? -a : a, y = 4 * a * (1 - b), c = y < 0 ? -y : y;
+    return -(0.225f * (y * c - y) + y);
+}
+static float jroot(float x) { float r = 0.02f; for (int i = 0; i < 5; i++) r = 0.5f * (r + x / r); return r; }
+static float hz_of(int n) { return 440.0f * exp2f_((float)(n - 69) * (1 / 12.0f)); }
+static float clip(float x) { return x > 1 ? 1 : x < -1 ? -1 : x * (1.5f - 0.5f * x * x); }
+static inline float S(uint32_t p) { uint32_t i = p >> 23; return sine[i] + (sine[i + 1] - sine[i]) * ((float)((p >> 7) & 0xFFFF) * (1 / 65536.0f)); }
+static inline uint32_t inc(float hz) { return (uint32_t)(clamp(hz, 4, 9000) * (PH / RATE)); }
+static inline float pitch(const note_t *n) { return n->hz * exp2f_(n->o + bend); }
+static int sounding(void) { int c = 0; for (int i = 0; i < NOTES; i++) c += note[i].on; return c; }
+static int some(void)                                       /* one of the notes that are on, or -1 */
+{
+    int c = sounding();
+    if (!c) return -1;
+    c = (int)(rnd() * (float)c);
+    for (int i = 0; i < NOTES; i++) if (note[i].on && c-- == 0) return i;
+    return -1;
+}
+
+/* ================= BODIES ================= */
+
+/* ---- glow: six partials to a note, breathing against each other, and sand underneath ---- */
+static uint32_t gp[NOTES][LAYERS + 1];
+static float ga[NOTES][LAYERS + 1], sand1, sand2, sand_now;
+static void glow(float *b)
+{
+    static const float P[LAYERS] = {1, 0.5f, 2, 3, 5, 7};
+    static const float A[LAYERS] = {1, 0.6f, 0.5f, 0.34f, 0.2f, 0.15f};
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float a = n->a * n->v * 0.17f;
+        if (a < 1e-4f && ga[k][0] < 1e-4f) continue;
+        float hz = pitch(n);
+        for (int j = 0; j <= LAYERS; j++) {
+            int l = j == LAYERS ? 0 : j;
+            float tilt = l > 1 ? 0.25f + chr_now * 2.2f + n->ping * 1.6f : 1;
+            float breath = 0.7f + 0.3f * sin1(t * (0.05f + 0.023f * (float)j) + detune[(k * 7 + j) % FLIES]);
+            float to = a * A[l] * tilt * breath * layer[l] * (j == LAYERS ? 0.8f : 1) * (1 + n->ping * 0.6f);
+            float v = ga[k][j], d = (to - v) * (1.0f / N);
+            uint32_t p = gp[k][j], dp = inc(hz * P[l] * (j == LAYERS ? 1.0025f + 0.006f * chr_now : 1 + 0.0012f * (detune[j] - 0.5f)));
+            for (int i = 0; i < N; i++) { p += dp; v += d; b[i] += v * S(p); }
+            gp[k][j] = p; ga[k][j] = v;
+        }
+    }
+    float w = (0.02f + 0.16f * chr_now) * (0.3f + 1.6f * heat) * clamp(level * 6, 0, 1);
+    for (int i = 0; i < N; i++) {                           /* grains of sand: mostly nothing, now and then a speck */
+        sand_now += (w - sand_now) * 0.002f;
+        float r = rnd(), s = r > 0.985f ? (r - 0.9925f) * 130 : 0;
+        sand1 += (s - sand1) * 0.4f; sand2 += (sand1 - sand2) * 0.05f;
+        b[i] += (sand1 - sand2) * sand_now;
+    }
+}
+
+/* ---- swarm: eighteen little buzzing things that lose each other and find each other ---- */
+static fly_t fly[FLIES];
+static void swarm(float *b)
+{
+    int who[NOTES], c = 0;
+    for (int i = 0; i < NOTES; i++) if (note[i].a > 0.002f) who[c++] = i;
+    for (int k = 0; k < FLIES; k++) {
+        fly_t *f = &fly[k];
+        note_t *n = c ? &note[who[k % c]] : &note[0];
+        if (rnd() < 0.002f + 0.01f * life) f->to = rnd() * 2 - 1;
+        f->walk += (f->to - f->walk) * 0.004f;
+        float far = 0.004f + chr_now * chr_now * 0.5f + n->ping * 0.35f + shake * 0.5f;
+        float hz = pitch(n) * (k % 3 == 2 ? 2 : k % 6 == 1 ? 0.5f : 1) * exp2f_(f->walk * far);
+        float beat = 0.55f + 0.45f * sin1(t * (0.13f + detune[k] * (0.3f + 5 * heat * heat)) + detune[k]);
+        float to = c ? n->a * n->v * beat * layer[k % LAYERS] * 0.085f : 0;
+        float v = f->amp, d = (to - v) * (1.0f / N), y = f->y;
+        float fb = (0.19f + 0.16f * clamp(chr_now + heat * 0.5f, 0, 1)) * PH * 0.5f / 256;
+        uint32_t p = f->p, dp = inc(hz);
+        for (int i = 0; i < N; i++) { p += dp; v += d; y = 0.5f * (y + S(p + ((uint32_t)(int32_t)(y * fb) << 8))); b[i] += v * y * 1.5f; }
+        f->p = p; f->y = y; f->amp = v;
+    }
+}
+
+/* ---- creatures: short lives. Six kinds, one to a layer ---- */
+static call_t calls[CALLS];
+static float next_call, bed_a[NOTES];
+static uint32_t bed_p[NOTES];
+static void hatch(int who, float loud)
+{
+    static const struct { float x, len, attack, slide, fm, ratio, am, level; } K[LAYERS] = {
+        {2, 0.9f, 0.02f, 0, 0.8f, 2, 0, 0.2f},                 /* drip */
+        {1, 1.6f, 0.4f, -0.25f, 1.2f, 0.5f, 7, 0.24f},         /* croak */
+        {4, 0.22f, 0.15f, 0.9f, 0, 1, 0, 0.17f},               /* bubble */
+        {6, 0.5f, 0.1f, -0.2f, 0.6f, 1.5f, 19, 0.13f},         /* cricket */
+        {3, 0.7f, 0.3f, 0.5f, 0, 1, 11, 0.16f},                /* bird */
+        {0.5f, 2.8f, 0.5f, 0.15f, 1.8f, 1.01f, 0.8f, 0.26f}};  /* something bigger */
+    float total = 0, r;
+    for (int i = 0; i < LAYERS; i++) total += layer[i];
+    if (who < 0 || total < 0.1f) return;
+    r = rnd() * total;
+    int k = 0;
+    while (k < LAYERS - 1 && (r -= layer[k]) > 0) k++;
+    call_t *v = 0;
+    for (int i = 0; i < CALLS && !v; i++) if (!calls[i].on) v = &calls[i];
+    if (!v) return;
+    float n = RATE * K[k].len * (0.5f + rnd()) * (1.3f - 0.6f * life) / N, wild = 0.3f + 1.8f * chr_now;
+    v->age = 0; v->step = 1 / n; v->attack = K[k].attack;
+    v->hz = clamp(pitch(&note[who]) * K[k].x * (rnd() < 0.3f ? 1.5f : 1), 30, 6000);
+    v->glide = exp2f_((K[k].slide * wild + (rnd() - 0.5f) * chr_now) / n);
+    v->fm = K[k].fm * wild; v->ratio = K[k].ratio; v->am = K[k].am * (0.6f + detune[k] + 0.6f * chr_now); v->amph = 0;
+    v->level = K[k].level * loud * (0.6f + 0.4f * rnd()); v->now = 0; v->p = v->m = 0;
+    v->on = 1;
+}
+static void creatures(float *b)
+{
+    if ((next_call -= MS) < 0) {
+        next_call = (0.05f + rnd() * rnd() * 2.4f) / (0.25f + 4 * life * life + 3 * heat);
+        int w = some();
+        if (w >= 0) hatch(w, clamp(0.25f + note[w].v, 0, 1));
+    }
+    for (int k = 0; k < NOTES; k++) {                       /* the ground they stand on */
+        float to = note[k].a * note[k].v * 0.075f, v = bed_a[k], d = (to - v) * (1.0f / N);
+        if (to < 1e-5f && v < 1e-5f) continue;
+        uint32_t p = bed_p[k], dp = inc(pitch(&note[k]));
+        for (int i = 0; i < N; i++) { p += dp; v += d; b[i] += v * (S(p) + 0.3f * S(p * 2 + 9999)); }
+        bed_p[k] = p; bed_a[k] = v;
+    }
+    for (int k = 0; k < CALLS; k++) {
+        call_t *v = &calls[k];
+        if (!v->on) continue;
+        v->age += v->step;
+        float e = 0;
+        if (v->age >= 1) v->on = 0;
+        else if (v->age < v->attack) { e = v->age / v->attack; e = e * e * (3 - 2 * e); }
+        else { e = (1 - v->age) / (1 - v->attack); e *= e; }
+        if (v->am > 0) { v->amph += v->am * MS; float m = 0.5f - 0.5f * sin1(v->amph + 0.25f); e *= m; }
+        v->hz = clamp(v->hz * v->glide, 20, 8000);
+        float a = v->now, d = (e * v->level - a) * (1.0f / N), x = v->fm * e * (PH / 6.28318f / 256);
+        uint32_t p = v->p, m = v->m, dp = inc(v->hz), dm = inc(v->hz * v->ratio);
+        for (int i = 0; i < N; i++) { p += dp; m += dm; a += d; b[i] += a * S(p + ((uint32_t)(int32_t)(x * S(m)) << 8)); }
+        v->p = p; v->m = m; v->now = a;
+    }
+}
+
+/* ---- static: a radio between stations. Your notes are what's nearly coming through ---- */
+static reson_t res[NOTES][3];
+static float hiss, hiss_a, data_in, data_a, data_now, spark;
+static uint32_t data_p;
+static int data_bits, data_n, data_t, data_who;
+static void static_(float *b)
+{
+    static const float X[3] = {1, 2, 5}, L[3] = {1, 0.6f, 0.4f};
+    float in[N], any = 0;
+    for (int i = 0; i < NOTES; i++) any += note[i].a * note[i].v;
+    any = clamp(any, 0, 1);
+    float rate = (0.0004f + 0.012f * life * life + 0.02f * heat * heat + spark * 0.03f) * any;
+    spark *= 0.985f;
+    float ht = layer[4] * any * (0.012f + 0.05f * heat + 0.05f * chr_now);
+    for (int i = 0; i < N; i++) {
+        float s = rnd() * 2 - 1, c = rnd() < rate ? (rnd() * 2 - 1) * 1.6f : 0;
+        hiss += (s - hiss) * 0.3f; hiss_a += (ht - hiss_a) * 0.003f;
+        in[i] = s * 0.10f + c * 2;
+        b[i] += (s - hiss) * hiss_a + c * layer[3] * 0.30f;
+    }
+    float ring = 1 - 0.0022f * exp2f_(chr_now * 4.5f);      /* character: from singing wires to loose gravel */
+    for (int k = 0; k < NOTES; k++) {
+        note_t *n = &note[k];
+        float a = n->a * n->v * (1 + n->ping);
+        for (int j = 0; j < 3; j++) {
+            reson_t *r = &res[k][j];
+            float w = clamp(pitch(n) * X[j], 25, 7000) * (1 / RATE), y1 = r->y1, y2 = r->y2;
+            r->b1 = 2 * ring * sin1(w + 0.25f); r->b2 = -ring * ring;
+            float to = a * L[j] * layer[j] * sin1(w) * 0.17f * jroot(1 - ring), g = r->g, d = (to - g) * (1.0f / N);
+            if (to < 1e-6f && g < 1e-6f && y1 * y1 < 1e-9f) { r->y1 = r->y2 = 0; continue; }
+            for (int i = 0; i < N; i++) { g += d; float y = in[i] * g * 9 + r->b1 * y1 + r->b2 * y2; y2 = y1; y1 = y; b[i] += y; }
+            r->y1 = y1; r->y2 = y2; r->g = g;
+        }
+    }
+    /* a scrap of data: two tones, a dozen bits */
+    if (data_n) { if (--data_t <= 0) { data_t = 14 + (int)(26 * (1 - life)); data_bits >>= 1; if (!--data_n) data_a = 0; } }
+    else if ((data_in -= MS * (0.4f + 2 * life + 2 * heat)) < 0) {
+        data_in = 2 + rnd() * 9; data_who = some();
+        if (data_who >= 0) { data_n = 6 + (int)(rnd() * 14); data_bits = (int)(rnd() * 1e6f); data_a = 0.07f; }
+    }
+    float at = data_a * layer[5] * any;
+    if (data_now > 1e-5f || at > 0) {
+        uint32_t dp = inc((data_who >= 0 ? pitch(&note[data_who]) : 200) * (data_bits & 1 ? 12 : 8));
+        for (int i = 0; i < N; i++) { data_now += (at - data_now) * 0.01f; data_p += dp; b[i] += data_now * S(data_p); }
+    }
+}
+
+/* ================= BEHAVIORS ================= */
+static void poke(int k, float how)                          /* something happens to note k */
+{
+    if (k < 0 || !note[k].on) return;
+    pokes++;
+    note[k].ping = clamp(note[k].ping + how, 0, 1);
+    if (R.part[P_BODY] == CREATURES) hatch(k, 0.5f + 0.5f * how);
+    if (R.part[P_BODY] == STATIC) spark = clamp(spark + how, 0, 1.5f);
+}
+static float timer, act;                                    /* act: how far into whatever is going on */
+static int step, steps, answering, rhythm[6];
+static void tides(void)
+{
+    static const float T[NOTES] = {1 / 11.0f, 1 / 17.0f, 1 / 7.3f, 1 / 23.0f};
+    float speed = 0.35f + 1.9f * life;
+    slow += MS * speed;
+    for (int i = 0; i < NOTES; i++) {
+        float s = sin1(slow * T[i] + detune[i]), was = note[i].vol;
+        note[i].vol = 0.52f + 0.48f * s;
+        if (was <= 0.98f && note[i].vol > 0.98f) poke(i, 0.4f);
+    }
+    float m = sin1(slow * (1 / 31.0f));
+    heat = 0.4f + 0.35f * m; cut = 0.9f * m + 0.3f * sin1(slow * (1 / 13.0f)); bend_to = 0.006f * m;
+}
+static void slips(void)                                     /* holds perfectly still, until it doesn't */
+{
+    for (int i = 0; i < NOTES; i++) note[i].vol = 0.85f;
+    if (act > 0) {
+        act -= MS / (1.2f + 2.4f * (1 - life));
+        float s = act > 0.8f ? (1 - act) * 5 : act * 1.25f;                 /* falls quickly, climbs back */
+        bend_to = -s * (0.08f + 0.5f * life); cut = -1.7f * s; heat = 0.2f + 0.8f * s;
+        if (rnd() < 0.006f * s) poke(some(), 0.3f);
+        if (act <= 0) { act = 0; bend_to = 0; poke(some(), 0.8f); }
+    } else {
+        heat = 0.2f; cut = 0; bend_to = 0;
+        if ((timer -= MS) < 0) { timer = (3 + 16 * rnd()) * (1.35f - life); if (sounding()) { act = 1; poke(some(), 0.6f); } }
+    }
+}
+static void coins(void)                                     /* three coins for every note, every beat */
+{
+    if ((timer -= MS) < 0) {
+        timer = (1.5f - 1.32f * life) * (rnd() < 0.2f ? 0.5f : 1);
+        int heads = 0;
+        for (int i = 0; i < NOTES; i++) {
+            int c = (rnd() < 0.5f) + (rnd() < 0.5f) + (rnd() < 0.5f);
+            note[i].vol = c >= 2 ? 1 : c == 1 ? 0.3f : 0;
+            if (c == 3) note[i].oct = 1; else if (c == 0) note[i].oct = rnd() < 0.3f ? -1 : 0; else if (rnd() < 0.4f) note[i].oct = 0;
+            if (c >= 2) { poke(i, c == 3 ? 0.9f : 0.5f); heads++; }
+        }
+        heat = 0.15f + 0.2f * (float)heads; cut = (rnd() - 0.4f) * 1.4f;
+    }
+    bend_to = 0;
+}
+static void call(void)                                      /* says something short, waits, something else replies */
+{
+    if ((timer -= MS) >= 0) return;
+    float unit = 0.42f - 0.31f * life;
+    if (!steps || step >= steps) {
+        if (!answering && steps) { answering = 1; timer = unit * 3; }
+        else {
+            answering = 0; timer = unit * (5 + 9 * rnd());
+            steps = 2 + (int)(rnd() * 4);
+            for (int i = 0; i < 6; i++) rhythm[i] = rnd() < 0.5f ? 1 : rnd() < 0.6f ? 2 : 3;
+        }
+        step = 0; heat = 0.15f; cut = answering ? -0.9f : 0.3f;
+        for (int i = 0; i < NOTES; i++) note[i].vol = 0.1f;
+        return;
+    }
+    int k = some();
+    for (int i = 0; i < NOTES; i++) note[i].vol = i == k ? (answering ? 0.7f : 1) : 0.1f;
+    if (k >= 0) { note[k].oct = answering ? (rnd() < 0.5f ? 0.58496f : 1) : 0; poke(k, 0.8f); }
+    timer = unit * (float)rhythm[step++]; heat = 0.5f;
+}
+
+/* ================= HANDS ================= */
+static const int8_t SCALE[4][5] = {{0, 2, 5, 7, 9}, {0, 3, 5, 7, 10}, {0, 1, 5, 7, 8}, {0, 2, 6, 7, 11}};
+static void lift(int owner) { for (int i = 0; i < NOTES; i++) if (note[i].on && note[i].owner == owner) note[i].on = 0; }
+static int is_on(int owner) { for (int i = 0; i < NOTES; i++) if (note[i].on && note[i].owner == owner) return 1; return 0; }
+static void plant(int num, int owner)
+{
+    int at = 0;
+    for (int i = 1; i < NOTES; i++) if (note[i].on < note[at].on || (note[i].on == note[at].on && note[i].age < note[at].age)) at = i;
+    note_t *n = &note[at];
+    num += transpose;
+    if (num < 24) num = 24;
+    if (num > 96) num = 96;
+    n->num = num; n->hz = hz_of(num); n->owner = owner; n->a *= 0.3f; n->oct = n->o = 0; n->age = ++order; n->on = 1;
+    poke(at, 0.5f);
+}
+static void reroll(int i)                                   /* note i goes somewhere else in the scale */
+{
+    note[i].num = 41 + transpose + SCALE[scale][(int)(rnd() * 5)] + 12 * (int)(rnd() * 2.6f);
+    note[i].hz = hz_of(note[i].num); note[i].a *= 0.4f;
+    poke(i, 0.6f);
+}
+void shop_note(int num, int down)
+{
+    static const int8_t C[7][2] = {{0, 0}, {7, 12}, {3, 10}, {5, 7}, {4, 11}, {2, 7}, {-12, 7}};
+    if (R.part[P_HANDS] == CONDUCTOR) {
+        if (!down) { lift(num); return; }
+        if (is_on(num)) return;
+        plant(num, num);
+        for (int i = 0; i < 2 && chord; i++) plant(num + C[chord][i], num);
+    } else if (down) { if (is_on(num)) lift(num); else plant(num, num); }
+}
+void shop_midi(int num, int down)
+{
+    if (R.part[P_HANDS] == CONDUCTOR) shop_note(num, down);
+    else if (!down) lift(num + 256);
+    else if (!is_on(num + 256)) plant(num, num + 256);
+}
+void shop_knobs(float a, float b)
+{
+    knobA = clamp(a, 0, 1); knobB = clamp(b, 0, 1);
+    switch (R.part[P_HANDS]) {
+    case GARDENER: case GAMBLER: light = knobA; life = knobB; break;
+    case CONDUCTOR: light = knobA; swell = knobB; life = 0.25f + 0.6f * knobB; break;
+    case SCULPTOR: chr = knobA; { float d = knobB - 0.5f; hand_bend = d > 0.04f ? (d - 0.04f) * 2.17f : d < -0.04f ? (d + 0.04f) * 2.17f : 0; } break;
+    }
+}
+void shop_turn(int s)
+{
+    switch (R.part[P_HANDS]) {
+    case GARDENER: chr = clamp(chr + 0.08f * (float)s, 0, 1); break;
+    case CONDUCTOR:
+        if (transpose + s < -24 || transpose + s > 24) break;
+        transpose += s;
+        for (int i = 0; i < NOTES; i++) if (note[i].on) { note[i].num += s; note[i].hz = hz_of(note[i].num); }
+        break;
+    case SCULPTOR: light = clamp(light + 0.05f * (float)s, 0, 1); break;
+    case GAMBLER: scale = (scale + (s > 0 ? 1 : 3)) & 3; for (int i = 0; i < NOTES; i++) if (note[i].on) reroll(i); break;
+    }
+}
+void shop_press(void)
+{
+    switch (R.part[P_HANDS]) {
+    case CONDUCTOR: for (int i = 0; i < NOTES; i++) note[i].on = 0; transpose = 0; break;
+    case GAMBLER:                                           /* everything at once, and it always ends up with company */
+        for (int i = 0; i < NOTES; i++) { if (!note[i].on && i < 3) { note[i].on = 1; note[i].owner = -1 - i; note[i].age = ++order; } if (note[i].on) reroll(i); }
+        chr = rnd(); luck_light = (rnd() - 0.5f) * 3; layers = (uint8_t)(1 + (int)(rnd() * 63)); break;
+    default: fear = 1;                                      /* startled: silence, then it creeps back */
+    }
+}
+void shop_button(int w, int down)
+{
+    uint8_t bit = (uint8_t)(1u << w);
+    int h = R.part[P_HANDS];
+    if (down) held |= bit; else held &= (uint8_t)~bit;
+    if (h == SCULPTOR) { if (down && w == 3) { shake = 1; for (int i = 0; i < NOTES; i++) poke(i, 1); } return; }
+    if (down) return;                                       /* the others act when let go */
+    if (h == GARDENER) layers ^= bit;
+    if (h == CONDUCTOR) chord = chord == w + 1 ? 0 : w + 1;
+    if (h == GAMBLER) switch (w) {
+        case 0: { int k = some(); if (k >= 0) reroll(k); break; }
+        case 1: { int k = some(); if (k >= 0) { note[k].hz *= rnd() < 0.5f ? 0.5f : 2; note[k].hz = clamp(note[k].hz, 40, 1100); poke(k, 0.7f); } break; }
+        case 2: luck_light = (rnd() - 0.5f) * 4; break;
+        case 3: chr = rnd(); break;
+        case 4: timer = 0; act = 0; for (int i = 0; i < FLIES; i++) detune[i] = rnd(); shake = 0.6f; break;
+        case 5: layers = (uint8_t)(1 + (int)(rnd() * 63)); break;
+    }
+}
+int shop_lights(void)
+{
+    switch (R.part[P_HANDS]) {
+    case GARDENER: return layers;
+    case CONDUCTOR: return chord ? 1 << (chord - 1) : 0;
+    case SCULPTOR: return held;
+    }
+    return (int)(pokes * 2654435761u >> 26);                /* the gambler's lights just throw dice */
+}
+
+/* ================= all together ================= */
+void shop_start(const recipe_t *r, float fade)
+{
+    char *z[] = {(char *)note, (char *)fly, (char *)calls, (char *)res, (char *)script, (char *)ga, (char *)gp, (char *)bed_a, (char *)layer};
+    const unsigned zs[] = {sizeof note, sizeof fly, sizeof calls, sizeof res, sizeof script, sizeof ga, sizeof gp, sizeof bed_a, sizeof layer};
+    for (unsigned i = 0; i < sizeof zs / sizeof *zs; i++) for (volatile char *p = z[i], *e = z[i] + zs[i]; p < e;) *p++ = 0;
+    R = *r;
+    for (int i = 0; i < P_SORTS; i++) R.part[i] &= SHOP_PARTS - 1;
+    for (int i = 0; i <= 512; i++) sine[i] = sin1((float)(i & 511) * (1 / 512.0f));
+    rs = R.seed ^ 0x51DE9001u; if (!rs) rs = 1;
+    rs2 = rs * 31;
+    for (int i = 0; i < 8; i++) rnd();
+    for (int i = 0; i < FLIES; i++) { detune[i] = rnd(); fly[i].p = (uint32_t)(rnd() * 4e9f); }
+    scale = (int)(rnd() * 4); layers = 63; held = 0; chord = transpose = 0; order = 0;
+    light = 0.55f; life = 0.5f; chr = 0.15f + 0.4f * rnd(); chr_now = chr; swell = 0.6f;
+    bend = bend_to = hand_bend = cut = luck_light = fear = shake = 0; heat = 0.3f; hush = 1; cut_now = 4; level = 0;
+    timer = 1; act = 0; step = steps = answering = 0; t = slow = 0; next_call = 0.3f; data_in = 2; data_n = 0; data_a = data_now = 0; spark = 0; sand_now = 0; hiss_a = 0;
+    up = 0; up_step = MS / fade; penx = peny = 0;
+    for (int i = 0; i < DUST; i++) { mx[i] = rnd2() * 127; my[i] = rnd2() * 31; vx[i] = vy[i] = 0; }
+}
+
+static float dc;
+void shop_render(int16_t *out)
+{
+    float b[N];
+    int freeze = R.part[P_HANDS] == SCULPTOR && (held & 1);
+    for (int i = 0; i < N; i++) b[i] = 0;
+    t += MS; if (t > 3600) t -= 3600;
+    if (!freeze) switch (R.part[P_BEHAVIOR]) { case TIDES: tides(); break; case SLIPS: slips(); break; case COINS: coins(); break; default: call(); }
+    fear = fear > 0 ? fear - MS / 9 : 0;
+    shake *= 0.9985f;
+    float extra = 0, want = fear > 0 ? (1 - fear) * (1 - fear) : 1;
+    if (R.part[P_HANDS] == SCULPTOR) {
+        if (held & 2) extra -= 1;
+        if (held & 4) extra += 1;
+        if (held & 16) want *= 0.04f;
+        if (held & 32) shake = 1;
+        extra += hand_bend;
+    }
+    if (R.part[P_HANDS] == CONDUCTOR) want *= 0.25f + 0.95f * swell;
+    hush += (want - hush) * (want < hush ? 0.02f : 0.004f);
+    bend += (bend_to + extra - bend) * 0.012f;
+    chr_now += (chr - chr_now) * 0.006f;
+    for (int i = 0; i < LAYERS; i++) layer[i] += ((float)(layers >> i & 1) - layer[i]) * 0.006f;
+    for (int i = 0; i < NOTES; i++) {
+        note_t *n = &note[i];
+        n->a += ((n->on ? 1.0f : 0) - n->a) * (n->on ? 0.006f : 0.0025f);
+        n->v += (n->vol - n->v) * (n->vol > n->v ? 0.03f : 0.006f);
+        n->o += (n->oct - n->o) * 0.15f;
+        n->ping *= 0.9955f;
+    }
+    switch (R.part[P_BODY]) { case GLOW: glow(b); break; case SWARM: swarm(b); break; case CREATURES: creatures(b); break; default: static_(b); }
+
+    static const float LOUD[4] = {1.5f, 1.55f, 1.8f, 1.15f};
+    if (up < 1) up += up_step;
+    float g = LOUD[R.part[P_BODY]] * hush * (up < 1 ? up * up : 1), top = 0;
+    for (int i = 0; i < N; i++) {
+        dc += (b[i] - dc) * 0.002f;
+        float y = clip((b[i] - dc) * g), a = y < 0 ? -y : y;
+        if (a > top) top = a;
+        out[i] = (int16_t)(y * 29000);
+    }
+    level += (top - level) * (top > level ? 0.05f : 0.004f);
+    float c = 6.9f + (light - 0.55f) * 6 + cut + luck_light * 0.6f - fear * 1.5f;
+    cut_now += (clamp(c, 1.6f, 9.5f) - cut_now) * 0.004f;
+}
+float shop_cut(void) { return cut_now; }
+float shop_peak(void) { return 0.12f + 0.2f * heat + (R.part[P_BODY] == STATIC ? 0.08f : 0); }
+
+/* ================= FACES ================= */
+uint8_t shop_screen[512];
+static void dot(int x, int y, int on)
+{
+    if (x < 0 || x > 127 || y < 0 || y > 31) return;
+    uint8_t *p = &shop_screen[x + (y >> 3) * 128], m = (uint8_t)(1u << (y & 7));
+    if (on) *p |= m; else *p &= (uint8_t)~m;
+}
+static void bar(int x, int y0, int y1) { for (; y0 <= y1; y0++) dot(x, y0, 1); }
+static float open_, look, look_to, blink, seen_level, T;
+static uint32_t seen_pokes;
+static float timer_face;
+
+static void eye(float d, int poked)
+{
+    open_ += (clamp(0.18f + seen_level * 1.3f, 0, 1) - open_) * clamp(d * 4, 0, 1);
+    if (poked) { look_to = (rnd2() - 0.5f) * 44; if (rnd2() < 0.25f) blink = 1; }
+    if (rnd2() < d * 0.12f) blink = 1;
+    look += (look_to - look) * clamp(d * 5, 0, 1);
+    blink = blink > 0 ? blink - d * 6 : 0;
+    float o = open_ * (blink > 0 ? (blink > 0.5f ? blink * 2 - 1 : 1 - blink * 2) : 1), r = 11, pu = 3 + 4 * heat;
+    for (int x = 0; x < 128; x++) {
+        float u = ((float)x - 64) * (1 / 56.0f), h = 1 - u * u;
+        if (h <= 0) continue;
+        int top = 16 - (int)(h * o * 15), low = 16 + (int)(h * o * 13);
+        dot(x, top, 1); dot(x, low, 1);
+        if ((x & 7) == 4) dot(x, top - 2, 1);
+        float dx = (float)x - 64 - look;
+        for (int y = top + 1; y < low; y++) {
+            float dy = (float)y - 16, q = dx * dx + dy * dy;
+            if (q > r * r) continue;
+            int shine = dx > 1 && dx < 5 && dy < -1 && dy > -5;
+            dot(x, y, !shine && (q < pu * pu || q > (r - 1.5f) * (r - 1.5f) || ((x * 5 + y * 3) % 7 == 0)));
+        }
+    }
+}
+static void sea(int poked)
+{
+    if (poked) blink = 1;
+    blink *= 0.94f;
+    float ph = sin1(T * 0.01f + detune[0]);
+    for (int y = -7; y <= 7; y++) for (int x = -7; x <= 7; x++) {       /* a moon, which has its own month */
+        float e = (float)(x - (int)(ph * 9));
+        if (x * x + y * y < 50 && e * e + (float)(y * y) > 40) dot(100 + x, 9 + y, 1);
+    }
+    for (int k = 0; k < 4; k++) if (note[k].a > 0.05f) {                /* a stone for every note */
+        int x = 10 + (note[k].num * 11) % 74, h = 3 + (int)(9 * note[k].v * note[k].a);
+        for (int i = -3; i <= 3; i++) bar(x + i, 20 - h + (i * i) / 3, 20);
+    }
+    for (int j = 0; j < 4; j++) for (int x = 0; x < 128; x++) {
+        float a = 0.6f + seen_level * (1.5f + (float)j) + blink * 1.5f, f = (float)x;
+        int y = 19 + j * 4 + (int)(a * sin1(f * (0.021f - 0.003f * (float)j) + T * (0.10f + 0.05f * (float)j)) + 0.6f * a * sin1(f * 0.047f - T * 0.13f));
+        if (j == 0) for (int q = y + 1; q < 32; q++) dot(x, q, 0);
+        if (j == 0 || ((x + j * 13) % (6 + j * 3)) > 1) dot(x, y, 1);
+    }
+}
+static void specks(float d, int poked)
+{
+    float cx = 64 + 34 * sin1(T * 0.031f), cy = 16 + 7 * sin1(T * 0.053f), pull = 9 * (1.1f - chr_now), kick = poked ? 46 : 0;
+    d = clamp(d, 0, 0.05f);
+    for (int i = 0; i < DUST; i++) {
+        vx[i] += ((cx - mx[i]) * pull * 0.3f + (rnd2() - 0.5f) * (120 + 900 * seen_level)) * d + (rnd2() - 0.5f) * kick * 2;
+        vy[i] += ((cy - my[i]) * pull * 0.5f + (rnd2() - 0.5f) * (80 + 500 * seen_level)) * d + (rnd2() - 0.5f) * kick;
+        vx[i] *= 1 - d * 1.2f; vy[i] *= 1 - d * 1.6f;
+        mx[i] += vx[i] * d; my[i] += vy[i] * d;
+        if (mx[i] < 0 || mx[i] > 127) vx[i] = -vx[i];
+        if (my[i] < 0 || my[i] > 31) vy[i] = -vy[i];
+        mx[i] = clamp(mx[i], 0, 127); my[i] = clamp(my[i], 0, 31);
+        int x = (int)mx[i], y = (int)my[i];
+        dot(x, y, 1);
+        if (i % 5 == 0) { dot(x + 1, y, 1); dot(x, y + 1, 1); dot(x + 1, y + 1, 1); }
+    }
+}
+static void ink(int x, int y) { if (x >= 0 && x < 128 && y >= 0 && y < 32) script[x + (y >> 3) * 128] |= (uint8_t)(1u << (y & 7)); }
+static void write_(float d, int poked)                      /* a letter in no alphabet, whenever something happens */
+{
+    timer_face -= d;
+    if (poked || (timer_face < 0 && seen_level > 0.03f)) {
+        timer_face = 1.6f;
+        if (penx > 116) { penx = 0; peny++; }
+        if (peny > 2) {                                     /* a full page moves up a line and forgets its first */
+            peny = 2;
+            for (int x = 0; x < 128; x++) {
+                uint32_t c = (uint32_t)script[x] | (uint32_t)script[x + 128] << 8 | (uint32_t)script[x + 256] << 16 | (uint32_t)script[x + 384] << 24;
+                c >>= 10;
+                for (int p = 0; p < 4; p++) script[x + p * 128] = (uint8_t)(c >> (8 * p));
+            }
+        }
+        float x = (float)penx + 2, y = (float)(peny * 10) + 2 + rnd2() * 5, a = rnd2(), turn = (rnd2() - 0.5f) * 0.16f;
+        int n = 9 + (int)(rnd2() * 14 + heat * 8), x0 = penx, y0 = peny * 10 + 1;
+        for (int i = 0; i < n; i++) {
+            ink((int)x, (int)y);
+            x += sin1(a + 0.25f); y += sin1(a); a += turn;
+            if (rnd2() < 0.18f) turn = (rnd2() - 0.5f) * 0.3f;
+            if (x < (float)x0) x = (float)x0;
+            if (x > (float)x0 + 8) x = (float)x0 + 8;
+            if (y < (float)y0) y = (float)y0;
+            if (y > (float)y0 + 7) y = (float)y0 + 7;
+        }
+        if (rnd2() < 0.3f) { ink(x0 + 4, y0 - 1); ink(x0 + 5, y0 - 1); }
+        penx += rnd2() < 0.2f ? 16 : 10;
+    }
+    for (int i = 0; i < 512; i++) shop_screen[i] = script[i];
+    if ((int)(T * 2) & 1) bar(penx + 1, peny * 10 + 2, peny * 10 + 8);
+}
+void shop_draw(float d)
+{
+    int poked = pokes != seen_pokes;
+    seen_pokes = pokes; seen_level = level; T += d;
+    if (T > 3600) T -= 3600;
+    for (int i = 0; i < 512; i++) shop_screen[i] = 0;
+    switch (R.part[P_FACE]) { case EYE: eye(d, poked); break; case SEA: sea(poked); break; case SPECKS: specks(d, poked); break; default: write_(d, poked); }
+}

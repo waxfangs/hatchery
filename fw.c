@@ -33,6 +33,23 @@ void fw_decrypt(const uint8_t *in, uint8_t *out, int n, uint32_t cbc[2])
     }
 }
 
+void fw_encrypt(const uint8_t *in, uint8_t *out, int n, uint32_t cbc[2])
+{
+    const uint8_t *key = (const uint8_t *)FW_KEY;
+    uint32_t rk[27], k = rd32(key), l[3] = { rd32(key + 4), rd32(key + 8), rd32(key + 12) };
+    for (uint32_t i = 0; i < 27; i++) {
+        rk[i] = k;
+        l[i % 3] = (ror(l[i % 3], 8) + k) ^ i;
+        k = rol(k, 3) ^ l[i % 3];
+    }
+    for (int at = 0; at + 8 <= n; at += 8) {
+        uint32_t y = rd32(in + at) ^ cbc[0], x = rd32(in + at + 4) ^ cbc[1];
+        for (int i = 0; i < 27; i++) { x = (ror(x, 8) + y) ^ rk[i]; y = rol(y, 3) ^ x; }
+        wr32(out + at, cbc[0] = y);
+        wr32(out + at + 4, cbc[1] = x);
+    }
+}
+
 static int has(const uint8_t *p, int n, const char *s)
 {
     int l = (int)strlen(s);

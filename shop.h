@@ -1,0 +1,16 @@
+/* HATCHERY - the workshop: four parts make an instrument, heard here first. No SDL in here.
+ * It plays the same engine.c the synth will run. Making one = writing its recipe into FIRMSHOP's .bin on the card. */
+#ifndef SHOP_H
+#define SHOP_H
+#include <stdint.h>
+enum { WS_STAY, WS_CLOSE, WS_MADE };
+void ws_open(const char *firmwares);
+int  ws_press(int b);
+int  ws_repeats(int b);
+void ws_tick(void);
+void ws_draw(void);
+const char *ws_made(void);                 /* the folder of the last one made */
+void ws_audio(int16_t *out, int n);        /* 32 kHz, mono, from the sound thread */
+/* img: FIRMSHOP's .bin, changed in place. NULL, or why not */
+const char *ws_stamp(uint8_t *img, const uint8_t part[4], uint32_t seed, const char *name);
+#endif

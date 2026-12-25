@@ -161,3 +161,15 @@ def icon(n, out):
     o = np.dstack([im, a*255]); cv2.imwrite(out, np.clip(cv2.resize(o, (n, n), interpolation=cv2.INTER_AREA), 0, 255).astype(np.uint8))
 old = cv2.imread('../waxfangs/roll/trimui/icon.png', cv2.IMREAD_UNCHANGED); print('ROLL icon', None if old is None else old.shape)
 icon(old.shape[0] if old is not None else 256, 'trimui/icon.png')
+
+# FIRMSHOP: four different stones, joined into one
+im = np.zeros(xx.shape+(3,), np.float32); r4 = np.random.default_rng(4)
+q = (xx + 14*np.sin(yy/37) > 320).astype(int) + 2*(yy + 14*np.sin(xx/41) > 240).astype(int)
+for k, c in enumerate(('ffb347', 'b9d65c', '6fd3c0', 'c9b4ff')):
+    v = 0*xx
+    for _ in range(3): v = v + np.sin(np.hypot(xx - r4.uniform(0, W), (yy - r4.uniform(0, H))*1.2)*r4.uniform(.02, .06) + 1.7*np.sin(v*2))
+    im = np.where((q == k)[..., None], lerp(np.broadcast_to(col('17120e'), xx.shape+(3,)), col(c), np.floor((v/6+.5)*11)/12), im)
+seam = np.zeros(xx.shape, np.float32)
+seam[(np.abs(xx + 14*np.sin(yy/37) - 320) < 3) | (np.abs(yy + 14*np.sin(xx/41) - 240) < 3)] = 1
+im = im + seam[..., None]*col('ffe9b8') + cv2.GaussianBlur(seam, (0, 0), 14)[..., None]*col('ffa23e')*1.6
+save(folder('FIRMSHOP'), im)

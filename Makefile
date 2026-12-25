@@ -6,13 +6,13 @@ ifeq ($(shell uname -m),aarch64)
 CFLAGS += -mcpu=cortex-a53
 endif
 
-CORE = app.c jt.c fw.c power.c battery.c gfx.c log.c get.c sha.c
+CORE = app.c jt.c fw.c power.c battery.c gfx.c log.c get.c sha.c shop.c source/FIRMSHOP/engine.c
 # Wi-Fi: Mbed TLS goes inside the app (make TLS=1)
 ifdef TLS
 CFLAGS += -DWITH_TLS
 TLSLIB  = -Wl,-Bstatic -lmbedtls -lmbedx509 -lmbedcrypto -Wl,-Bdynamic
 endif
-HDR  = $(wildcard *.h)
+HDR  = $(wildcard *.h) source/FIRMSHOP/engine.h
 
 hatchery: main.c net.c $(CORE) $(HDR)
 > $(CC) $(CFLAGS) $(shell sdl2-config --cflags) -o $@ main.c net.c $(CORE) $(shell sdl2-config --libs) $(TLSLIB) -lpthread -lm
@@ -40,7 +40,16 @@ getall: test/getall.c get.c net.c sha.c fw.c log.c $(HDR)
 usbjt: test/usbjt.c test/jtsim.c test/jtsim.h fw.c log.c $(HDR)
 > $(CC) $(CFLAGS) -o $@ test/usbjt.c test/jtsim.c fw.c log.c
 
-clean:
-> rm -rf hatchery dist brick send usbjt getall shots
+# PC-only: the workshop on a pretend card. FW = a built firmshop.bin
+shoptest: test/shop.c $(CORE) $(HDR)
+> $(CC) -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -Wall -Wextra -std=gnu11 -D_GNU_SOURCE -o $@ test/shop.c $(CORE) -lpthread -lm
+> mkdir -p shots && ./shoptest $(FW) shots
 
-.PHONY: trimui test clean
+# makes the workshop's instruments without the workshop: ./stamp firmshop.bin body behavior hands face out.bin
+stamp: test/stamp.c shop.c source/FIRMSHOP/engine.c fw.c gfx.c log.c $(HDR)
+> $(CC) $(CFLAGS) -o $@ test/stamp.c shop.c source/FIRMSHOP/engine.c fw.c gfx.c log.c -lpthread -lm
+
+clean:
+> rm -rf hatchery dist brick send usbjt getall stamp shoptest shots
+
+.PHONY: trimui test shoptest clean
