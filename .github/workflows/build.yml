@@ -59,6 +59,15 @@ jobs:
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
+      - name: Fetch Debian, from Docker Hub if Amazon's mirror is over its limit
+        run: |
+          I=public.ecr.aws/docker/library/debian:bullseye
+          for n in 1 2 3; do
+            docker pull -q --platform linux/arm64 $I && exit 0
+            docker pull -q --platform linux/arm64 debian:bullseye && docker tag debian:bullseye $I && exit 0
+            sleep 20
+          done
+          exit 1
       - name: Build for the Brick Pro
         run: sh trimui/build-docker.sh
       - name: Does that one open, and does the Brick have what it needs?
