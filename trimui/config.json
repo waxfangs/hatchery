@@ -1,0 +1,6 @@
+{
+    "label": "HATCHERY",
+    "icon": "icon.png",
+    "launch": "launch.sh",
+    "description": "Puts new firmwares on the JT-4000 Micro"
+}

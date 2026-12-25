@@ -1,0 +1,10 @@
+hatchery
+dist/
+brick
+send
+usbjt
+shots/
+*-log*.txt
+# Behringer's own firmware never goes in here
+firmwares/STOCK/*.bin
+JT-4000*
