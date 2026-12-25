@@ -17,8 +17,8 @@ round() {   # name, the result it should give, which way in, firmware
 }
 round "serial port" $BACK "serial port" "$B"
 FREEZE_AT=30000; export FREEZE_AT; round "serial port, it freezes partway" 10 "serial port" "$B"; unset FREEZE_AT
-rmmod cdc_acm; echo "install cdc_acm /bin/false" > /etc/modprobe.d/no-acm.conf
+K=$(modinfo -n cdc-acm); rmmod cdc_acm; mv "$K" /tmp/hidden.ko; depmod     # (hidden, or Linux just loads it again)
 round "no serial support in this Linux: direct USB" $BACK "direct USB" "$B"
 FREEZE_AT=30000; export FREEZE_AT; round "direct USB, it freezes partway" 10 "direct USB" "$B"; unset FREEZE_AT
-rm /etc/modprobe.d/no-acm.conf
+mv /tmp/hidden.ko "$K"; depmod
 exit $bad
