@@ -45,8 +45,7 @@ jobs:
       - name: Does that one open, and does the Brick have what it needs?
         run: |
           cd dist/Apps/HATCHERY
-          docker run --rm --platform linux/arm64 -v "$PWD":/a -w /a public.ecr.aws/docker/library/debian:bullseye sh -c 'apt-get update -qq; apt-get install -y -qq libsdl2-2.0-0 >/dev/null; SDL_VIDEODRIVER=dummy timeout -s TERM 8 ./hatchery; true'
-          grep -q "closed" hatchery-log.txt; sudo rm -f hatchery-log.txt
+          grep -q "closed" hatchery-log.txt && grep "firmwares on the card: 3" hatchery-log.txt; sudo rm -f hatchery-log.txt
           readelf -h hatchery | grep Machine; readelf -d hatchery | grep NEEDED
           V=$(readelf -V hatchery | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1); echo "newest glibc: $V"
           test "$(printf '%s\nGLIBC_2.27\n' "$V" | sort -V | tail -1)" = GLIBC_2.27
