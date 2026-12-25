@@ -15,7 +15,8 @@
 #include "source/FIRMSHOP/engine.h"
 
 static const uint32_t BG = RGB(0x17120e), PANEL = RGB(0x261d16), CREAM = RGB(0xf6ead6), SOFT = RGB(0xb8a48c), GLOW = RGB(0xffb347), RED = RGB(0xff8a70);
-static const uint32_t TINT[SHOP_BODIES] = { RGB(0xffb347), RGB(0xb9d65c), RGB(0x6fd3c0), RGB(0xc9b4ff), RGB(0x8fc4ff), RGB(0xff9d8a), RGB(0xd9a066), RGB(0x7fb0ff), RGB(0xff9ec4), RGB(0xff7a59), RGB(0x8ff0a0), RGB(0xe0d6c4) };       /* a body has its own light */
+static const uint32_t TINT[SHOP_BODIES] = { RGB(0xffb347), RGB(0xb9d65c), RGB(0x6fd3c0), RGB(0xc9b4ff), RGB(0x8fc4ff), RGB(0xff9d8a), RGB(0xd9a066), RGB(0x7fb0ff), RGB(0xff9ec4), RGB(0xff7a59), RGB(0x8ff0a0), RGB(0xe0d6c4),
+    RGB(0xe8c15a), RGB(0xc98a6a), RGB(0x5fd0e8), RGB(0xf08fe0), RGB(0xa8b8ff), RGB(0x9fe0b8), RGB(0xd0e060), RGB(0xffa0a0), RGB(0xff6f8f), RGB(0xbfeaff), RGB(0xf4f4e0), RGB(0xb0a8c8) };       /* a body has its own light */
 enum { SLOTS = 5, ROLLS = 5 };
 static const char *SORT[SLOTS] = { "BODY", "UNDER", "BEHAVIOR", "HANDS", "FACE" };
 static const int MANY[SLOTS] = { SHOP_BODIES, SHOP_BODIES + 1, SHOP_BEHAVIORS, SHOP_HANDS, SHOP_FACES };
@@ -25,7 +26,13 @@ static const struct { const char *name, *what; } PART[4][SHOP_BODIES] = {
       { "WIRES", "Four long strings that the wind gets at" }, { "GRAINS", "A cloud of tiny pieces, from smears to dust" },
       { "EROSION", "A wave that wears away. A touch makes it whole" }, { "MAGNET", "Tones that pull together, and fall apart" },
       { "THROAT", "Voices always about to say something" }, { "CHAOS", "A note, right at the edge of weather" },
-      { "BYTES", "Broken sums that turn out to be music" }, { "SKIN", "Hide or sheet metal, stretched and struck" } },
+      { "BYTES", "Broken sums that turn out to be music" }, { "SKIN", "Hide or sheet metal, stretched and struck" },
+      { "BOWL", "Hammered metal, rubbed around the rim" }, { "MOTOR", "Six pistons to a note, none of them well" },
+      { "MODEM", "Machines talking to each other at night" }, { "FOLD", "A wave too big for its gap, bent back on itself" },
+      { "STAIRS", "Always rising, never arriving" }, { "SCAN", "Weights on springs. Their shape is the sound" },
+      { "RULES", "Rows of cells that decide what comes next" }, { "PULSAR", "Beats so fast they're a note, then beats again" },
+      { "TEAR", "A wave that never gets to finish" }, { "ICE", "A frozen lake, shifting in the dark" },
+      { "ONE BIT", "Only on or off, and somehow it's a choir" }, { "WHISPER", "People talking in the next room" } },
     { { "TIDES", "Every note rises and sinks on its own clock" }, { "SLIPS", "Perfectly still, until it loses its grip" },
       { "COIN TOSS", "Three coins decide each note, each beat" }, { "CALL + ANSWER", "Says something, waits, something replies" },
       { "BREATH", "All of it breathes in, holds, and lets go" }, { "WANDER", "One note at a time strolls off and comes home" },
@@ -65,9 +72,17 @@ static void new_name(void)
 static int get(int s) { return s == 0 ? r.part[P_BODY] : s == 1 ? r.under : r.part[s - 1]; }
 static void set(int s, int v) { if (s == 1) r.under = (uint8_t)v; else r.part[s ? s - 1 : 0] = (uint8_t)v; }
 static int clash(void) { return r.under == r.part[P_BODY] + 1; }         /* nothing can be under itself */
+/* two of the noisy ones on top of each other is mostly mud: the dice nearly always throw again. By hand, anything goes */
+static int muddy(void)
+{
+    static const uint8_t NOISY[] = { 3, 9, 10, 13, 14, 18, 23 };     /* static, chaos, bytes, motor, modem, rules, whisper */
+    int n = 0;
+    for (unsigned i = 0; i < sizeof(NOISY); i++) n += (r.part[P_BODY] == NOISY[i]) + (r.under == NOISY[i] + 1);
+    return n > 1;
+}
 static void throw_all(void)
 {
-    do for (int i = 0; i < SLOTS; i++) if (!kept[i]) set(i, i == 1 && !roll(5) ? 0 : (int)roll((uint32_t)MANY[i])); while (clash() && !(kept[0] && kept[1]));
+    do for (int i = 0; i < SLOTS; i++) if (!kept[i]) set(i, i == 1 && !roll(5) ? 0 : (int)roll((uint32_t)MANY[i])); while ((clash() || (muddy() && roll(12))) && !(kept[0] && kept[1]));
     if (clash()) r.under = 0;
 }
 static void note_roll(void) { rolls[rolls_at] = r; if (!rolls_n) rolls_n = 1; }
@@ -447,8 +462,8 @@ void ws_draw(void)
         if (i < SLOTS) snprintf(s, sizeof(s), "%s", name); else snprintf(s, sizeof(s), "%d of %d", rolls_at + 1, rolls_n);
         g_text(252, ty, T_MID, on ? CREAM : i == 1 && p ? TINT[p - 1] : SOFT, 1, s);
         if (on) g_text(252, y + 50, T_SMALL, SOFT, 1, what);
-        if (i < SLOTS) for (int k = 0; k < MANY[i]; k++) g_disc(SW - 60 - (MANY[i] - 1 - k) * 22, ty + 20, k == p ? 7 : 4, k == p ? c : SOFT, on ? 1 : .6f);
-        if (i < SLOTS && kept[i]) g_text(SW - 440, ty + 8, T_SMALL, c, 1, "kept");
+        if (i < SLOTS) for (int k = 0; k < MANY[i]; k++) g_disc(SW - 60 - (MANY[i] - 1 - k) * (MANY[i] > 16 ? 14 : 22), ty + 20, k == p ? 7 : MANY[i] > 16 ? 3 : 4, k == p ? c : SOFT, on ? 1 : .6f);
+        if (i < SLOTS && kept[i]) g_text(SW - 490, ty + 8, T_SMALL, c, 1, "kept");
         y += h;
     }
     if (silent) mid(660, T_SMALL, RED, "The Brick gave me no speaker. Close HATCHERY and open it again.");
