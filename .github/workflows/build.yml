@@ -17,7 +17,9 @@ jobs:
       - name: DRONE, built from the kit
         run: |
           sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi libsdl2-dev "linux-modules-extra-$(uname -r)" >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi libsdl2-dev >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null 2>&1 || echo "no extra modules package"
+          for m in vhci-hcd dummy_hcd cdc-acm snd-usb-audio; do echo "$m: $(modinfo -n $m 2>&1 | tail -1)"; done
           git init -q /tmp/kit && cd /tmp/kit && git fetch -q --depth 1 https://github.com/HelgeSverre/jt4000-sdk "$KIT" && git checkout -q FETCH_HEAD
           make -C sdk APP=drone build/drone/drone.bin
           python3 tools/fwpack.py build sdk/build/drone/drone.bin "$GITHUB_WORKSPACE/firmwares/DRONE/drone.bin"
