@@ -97,7 +97,12 @@ jobs:
           cd /tmp/shelf && git add -A && { git diff --cached --quiet || git commit -qm "The shelf, from $GITHUB_SHA"; }
           git push -q -f origin HEAD:shelf-next; S=$(git rev-parse HEAD); cd "$GITHUB_WORKSPACE"
           mkdir -p /tmp/try/firmwares && sudo cp getall dist/Apps/HATCHERY/certs.pem /tmp/try/
-          docker run --rm --platform linux/arm64 -v /tmp/try:/t -w /t public.ecr.aws/docker/library/debian:bullseye ./getall firmwares "/waxfangs/hatchery/$S"
+          for n in 1 2 3 4 5; do     # GitHub's file server says "busy" now and then
+            sleep $((n * 10)); R=0
+            docker run --rm --platform linux/arm64 -v /tmp/try:/t -w /t public.ecr.aws/docker/library/debian:bullseye ./getall firmwares "/waxfangs/hatchery/$S" || R=$?
+            test $R = 0 && break
+          done
+          test $R = 0
           diff -r /tmp/try/firmwares dist/Apps/HATCHERY/firmwares
           # a site that isn't who it says it is has to be refused
           sudo mkdir /tmp/try/empty; awk '{print} /END CERT/{exit}' dist/Apps/HATCHERY/certs.pem | sudo tee /tmp/try/certs.pem >/dev/null
