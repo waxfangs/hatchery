@@ -27,6 +27,7 @@ static void shot(const char *n)
     for (int i = 0; i < SW * SH; i++) { fputc(px[i] >> 16 & 255, f); fputc(px[i] >> 8 & 255, f); fputc(px[i] & 255, f); }
     fclose(f);
 }
+static void bench(const char *dir, char *out) { char p[300]; snprintf(p, sizeof(p), "%s/.workshop", dir); FILE *f = fopen(p, "r"); out[0] = 0; if (f) { if (!fgets(out, 200, f)) out[0] = 0; fclose(f); } }
 static void nap(void) { usleep(700000); }
 int main(int c, char **v)
 {
@@ -57,13 +58,28 @@ int main(int c, char **v)
         k[0] = FW_IV[0]; k[1] = FW_IV[1]; fw_decrypt(t, b, FW_SIZE, k);
         int d = 0; for (int i = 0; i < FW_SIZE; i++) d += a[i] != b[i];
         OK(d > 2 && d <= 24);
-        static const uint8_t part[4] = { 3, 2, 1, 0 };
+        static const uint8_t part[4] = { 5, 4, 5, 4 };
         OK(!ws_stamp(img, part, 5, "AGAIN"));   /* a made one can be made over */
         img[5000] ^= 1; OK(ws_stamp(img, part, 5, "X"));
         free(img);
     }
+    /* back on the bench, changed, and the first one stays */
+    for (int i = 0; i < shelf_n; i++) app_press(B_UP);
+    app_press(B_A); app_draw(); OK(app_screen() == S_INFO); app_press(B_Y);
+    OK(app_screen() == S_SHOP); hear(400); shot("w5-reopened"); app_press(B_B);
+    /* a kept part survives the dice; going back brings the earlier roll back exactly */
+    char was[200], now[200];
+    app_press(B_Y); app_press(B_B); bench(dir, was);
+    app_press(B_Y); app_press(B_SELECT); shot("w6-kept");
+    for (int i = 0; i < 12; i++) { app_press(B_Y); hear(60); app_press(B_B); bench(dir, now); OK(now[2] == was[2] && strcmp(now, was)); app_press(B_Y); }
+    app_press(B_SELECT); app_press(B_UP);
+    for (int i = 0; i < 12; i++) { app_press(B_LEFT); hear(20); }
+    shot("w7-rolls"); app_press(B_B); bench(dir, now); OK(!strcmp(now, was));
+    /* what's on the bench is remembered */
+    snprintf(q, sizeof(q), "%s/.workshop", dir); OK(!access(q, R_OK));
     /* the same name again: beside it, never over it */
-    app_press(B_Y); app_press(B_A); app_press(B_A); OK(app_screen() == S_INFO); app_press(B_B); OK(shelf_n == 3);
+    app_press(B_Y); app_press(B_A); app_press(B_A); OK(app_screen() == S_INFO); OK(shelf_n == 3); shot("w8-made");
+    app_press(B_X); OK(app_screen() == S_INFO); shot("w9-sure"); app_press(B_B); OK(app_screen() == S_INFO); app_press(B_X); app_press(B_X); OK(app_screen() == S_LIST); OK(shelf_n == 2);
     snprintf(q, sizeof(q), "rm -r %s", dir); OK(!system(q));
     printf("workshop: %d checks, %d bad\n", checks, bad);
     return bad != 0;

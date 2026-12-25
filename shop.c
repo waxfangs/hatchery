@@ -15,26 +15,34 @@
 #include "source/FIRMSHOP/engine.h"
 
 static const uint32_t BG = RGB(0x17120e), PANEL = RGB(0x261d16), CREAM = RGB(0xf6ead6), SOFT = RGB(0xb8a48c), GLOW = RGB(0xffb347), RED = RGB(0xff8a70);
-static const uint32_t TINT[4] = { RGB(0xffb347), RGB(0xb9d65c), RGB(0x6fd3c0), RGB(0xc9b4ff) };       /* a body has its own light */
+static const uint32_t TINT[SHOP_PARTS] = { RGB(0xffb347), RGB(0xb9d65c), RGB(0x6fd3c0), RGB(0xc9b4ff), RGB(0x8fc4ff), RGB(0xff9d8a) };       /* a body has its own light */
 static const char *SORT[4] = { "BODY", "BEHAVIOR", "HANDS", "FACE" };
-static const struct { const char *name, *what; } PART[4][4] = {
+static const struct { const char *name, *what; } PART[4][SHOP_PARTS] = {
     { { "GLOW", "A warm held light, with sand underneath" }, { "SWARM", "Buzzing things that lose and find each other" },
-      { "CREATURES", "Drips, croaks, bubbles, something bigger" }, { "STATIC", "A radio where your notes nearly come in" } },
+      { "CREATURES", "Drips, croaks, bubbles, something bigger" }, { "STATIC", "A radio where your notes nearly come in" },
+      { "WIRES", "Four long strings that the wind gets at" }, { "GRAINS", "A cloud of tiny pieces, from smears to dust" } },
     { { "TIDES", "Every note rises and sinks on its own clock" }, { "SLIPS", "Perfectly still, until it loses its grip" },
-      { "COIN TOSS", "Three coins decide each note, each beat" }, { "CALL + ANSWER", "Says something, waits, something replies" } },
+      { "COIN TOSS", "Three coins decide each note, each beat" }, { "CALL + ANSWER", "Says something, waits, something replies" },
+      { "BREATH", "All of it breathes in, holds, and lets go" }, { "WANDER", "One note at a time strolls off and comes home" } },
     { { "GARDENER", "Keys plant. Knobs: light, life. Buttons: layers" }, { "CONDUCTOR", "Keys play while held. Buttons: six chords" },
-      { "SCULPTOR", "Knobs: nature, bend. Buttons: hold to freeze, drop" }, { "GAMBLER", "Knobs: light, life. The rest rolls dice" } },
+      { "SCULPTOR", "Knobs: nature, bend. Buttons: hold to freeze, drop" }, { "GAMBLER", "Knobs: light, life. The rest rolls dice" },
+      { "STRIKER", "Buttons hit the notes. Knobs: light, nature" }, { "SLEEPER", "Plants its own notes and dreams new chords" } },
     { { "EYE", "It looks around, and widens when it's loud" }, { "SEA", "A moon, and a stone for every note" },
-      { "SPECKS", "Dust that scatters when something happens" }, { "SCRIPT", "It writes, in no alphabet" } } };
-static const char *HOWTO[4] = { "Keys plant notes. SELECT changes its nature, press to startle.", "Hold keys. Buttons add chords. SELECT moves it all up or down.",
-    "Keys plant. Left knob nature, right bends. Hold the buttons.", "Keys plant. SELECT re-tunes, press it to roll everything." };
+      { "SPECKS", "Dust that scatters when something happens" }, { "SCRIPT", "It writes, in no alphabet" },
+      { "ORBITS", "A small moon for each note. High ones hurry" }, { "STRATA", "The sound settles into layers, like mud" } } };
+static const char *HOWTO[SHOP_PARTS] = { "Keys plant notes. SELECT changes its nature, press to startle.", "Hold keys. Buttons add chords. SELECT moves it all up or down.",
+    "Keys plant. Left knob nature, right bends. Hold the buttons.", "Keys plant. SELECT re-tunes, press it to roll everything.",
+    "Keys plant, buttons strike. SELECT: how lively.", "Leave it alone. SELECT: how often it dreams, press for a new one." };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;     /* the engine: the sound thread and this one take turns */
 static recipe_t r;
 static char root[200], made[40], oops[120], letters[9];
+typedef struct { uint8_t part[4]; uint32_t seed; char name[12]; } Roll;
+static Roll rolls[40];                      /* where you've been: nothing good is lost to the next throw */
+static int rolls_n, rolls_at, kept[4], silent, fresh;
 static int row, naming, pen, touching, button_at, button_down;
 static float knob[2];
-static double button_until, last_draw;
+static double pressed = -9, button_until, last_draw;
 static uint32_t dice;
 
 static double clock_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + t.tv_nsec * 1e-9; }
@@ -47,6 +55,41 @@ static void new_name(void)
     snprintf(r.name, sizeof(r.name), "%s%s", A[roll(16)], B[roll(16)]);
 }
 
+static void note_roll(void) { Roll *o = &rolls[rolls_at]; memcpy(o->part, r.part, 4); o->seed = r.seed; memcpy(o->name, r.name, sizeof(o->name)); if (!rolls_n) rolls_n = 1; }
+static void take_roll(int i) { rolls_at = i; memcpy(r.part, rolls[i].part, 4); r.seed = rolls[i].seed; memcpy(r.name, rolls[i].name, sizeof(r.name)); }
+static void add_roll(void)
+{
+    if (rolls_n == 40) { memmove(rolls, rolls + 1, sizeof(Roll) * 39); rolls_n--; }
+    rolls_at = rolls_n++;
+    note_roll();
+}
+static int plain_name(const char *s) { for (const char *p = s; *p; p++) if (!((*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || (*p == ' ' && p != s && p[1]))) return 0; return *s && strlen(s) < 9; }
+
+void ws_save(void)
+{
+    char p[260];
+    if (!root[0]) return;
+    snprintf(p, sizeof(p), "%s/.workshop", root);
+    FILE *f = fopen(p, "w");
+    if (!f) return;
+    fprintf(f, "2 %d %d %d %d %u %.3f %.3f %s\n", r.part[0], r.part[1], r.part[2], r.part[3], r.seed, knob[0], knob[1], r.name);
+    fclose(f);
+}
+static int recall(void)
+{
+    char p[260], n[12] = ""; int a[4]; uint32_t s; float x, y;
+    snprintf(p, sizeof(p), "%s/.workshop", root);
+    FILE *f = fopen(p, "r");
+    if (!f) return 0;
+    int got = fscanf(f, "2 %d %d %d %d %u %f %f %11[^\n]", a, a + 1, a + 2, a + 3, &s, &x, &y, n);
+    fclose(f);
+    if (got != 8 || !plain_name(n) || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return 0;
+    for (int i = 0; i < 4; i++) if (a[i] < 0 || a[i] >= SHOP_PARTS) return 0;
+    for (int i = 0; i < 4; i++) r.part[i] = (uint8_t)a[i];
+    r.seed = s; knob[0] = x; knob[1] = y; snprintf(r.name, sizeof(r.name), "%s", n);
+    return 1;
+}
+
 static void begin(void)     /* with a chord already in the ground, so there's something to hear */
 {
     pthread_mutex_lock(&lock);
@@ -54,6 +97,7 @@ static void begin(void)     /* with a chord already in the ground, so there's so
     shop_start(&r, .5f);
     shop_knobs(knob[0], knob[1]);
     shop_note(47, 1); shop_note(54, 1); shop_note(59, 1);
+    fresh = 1;
     pthread_mutex_unlock(&lock);
     touching = 0; button_down = 0;
 }
@@ -64,10 +108,13 @@ void ws_open(const char *firmwares)
     if (!dice) {
         dice = (uint32_t)time(NULL) * 2654435761u ^ (uint32_t)getpid();
         if (!dice) dice = 1;
-        for (int i = 0; i < 4; i++) r.part[i] = (uint8_t)roll(4);
-        r.seed = roll(0xffffffffu);
-        knob[0] = .55f; knob[1] = .5f;
-        new_name();
+        if (!recall()) {
+            for (int i = 0; i < 4; i++) r.part[i] = (uint8_t)roll(SHOP_PARTS);
+            r.seed = roll(0xffffffffu);
+            knob[0] = .55f; knob[1] = .5f;
+            new_name();
+        }
+        note_roll();
     }
     naming = 0; oops[0] = 0; row = 0;
     last_draw = clock_s();
@@ -80,8 +127,9 @@ void ws_audio(int16_t *out, int n)
 {
     static int16_t b[SHOP_BLOCK];
     static int at = SHOP_BLOCK;
-    static float z[4], g = .1f, k;
+    static float z[4], g = .1f, k, last, tail;
     pthread_mutex_lock(&lock);
+    if (fresh) { fresh = 0; tail = last; at = SHOP_BLOCK; memset(z, 0, sizeof(z)); }     /* a new instrument: the old one is let down gently, no click */
     for (int i = 0; i < n; i++) {
         if (at >= SHOP_BLOCK) {
             shop_render(b); at = 0;
@@ -93,12 +141,44 @@ void ws_audio(int16_t *out, int n)
         float x = b[at++] / 32768.f, back = (1 - g) * (g * g * g * z[0] + g * g * z[1] + g * z[2] + z[3]);
         float u = tanhf((x * (1 + .4f * k) - k * back) / (1 + k * g * g * g * g));
         for (int s = 0; s < 4; s++) { float v = g * (u - z[s]); u = v + z[s]; z[s] = u + v; }
-        out[i] = (int16_t)(fmaxf(-1, fminf(1, u)) * 30000);
+        last = u + tail; tail *= .996f;
+        out[i] = (int16_t)(fmaxf(-1, fminf(1, last)) * 30000);
     }
     pthread_mutex_unlock(&lock);
 }
 
 /* ---------- making it ---------- */
+static int find(const uint8_t *img, recipe_t *m)        /* the recipe inside a finished firmware, also an older one */
+{
+    static uint8_t p[FW_SIZE];
+    uint32_t cbc[2] = { FW_IV[0], FW_IV[1] };
+    fw_decrypt(img, p, FW_SIZE, cbc);
+    for (int i = 0; i + (int)sizeof(recipe_t) < FW_SIZE - 16; i++) if (!memcmp(p + i, SHOP_MAGIC, 15)) {
+        memcpy(m, p + i, sizeof(*m)); m->name[11] = 0;
+        for (int k = 0; k < 4; k++) if (m->part[k] >= SHOP_PARTS) return 0;
+        return plain_name(m->name);
+    }
+    return 0;
+}
+int ws_ours(const uint8_t *img) { recipe_t m; return find(img, &m); }
+void ws_reopen(const char *firmwares, const uint8_t *img)
+{
+    recipe_t m;
+    ws_open(firmwares);
+    if (!find(img, &m)) return;
+    note_roll();
+    memcpy(r.part, m.part, 4); r.seed = m.seed; memcpy(r.name, m.name, sizeof(r.name));
+    add_roll(); begin();
+}
+void ws_discard(const char *dir)
+{
+    static const char *F[] = { "firmware.bin", "picture.png", "about.txt" };
+    char p[400];
+    for (int i = 0; i < 3; i++) { snprintf(p, sizeof(p), "%.300s/%s", dir, F[i]); unlink(p); }
+    rmdir(dir); sync();
+    nlog("threw away %s", dir);
+}
+
 const char *ws_stamp(uint8_t *img, const uint8_t part[4], uint32_t seed, const char *name)
 {
     static uint8_t p[FW_SIZE];
@@ -213,6 +293,7 @@ static int make(void)
         snprintf(oops, sizeof(oops), "The card won't take it. Is it full?");
         return 0;
     }
+    ws_save(); note_roll();
     sync();
     nlog("made %s: %d %d %d %d, seed %u", made, r.part[0], r.part[1], r.part[2], r.part[3], r.seed);
     return 1;
@@ -221,7 +302,8 @@ const char *ws_made(void) { return made; }
 
 /* ---------- buttons ---------- */
 static const char ABC[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-int ws_repeats(int b) { return naming ? b == B_UP || b == B_DOWN : b >= B_L1 && b <= B_R2; }
+void ws_silent(int yes) { silent = yes; }
+int ws_repeats(int b) { return naming ? b == B_LEFT || b == B_RIGHT || b == B_UP || b == B_DOWN : b >= B_L1 && b <= B_R2; }
 
 int ws_press(int b)
 {
@@ -245,15 +327,21 @@ int ws_press(int b)
         }
         return WS_STAY;
     }
-    if (b == B_B) { nlog("the workshop is closed"); return WS_CLOSE; }
-    if (b == B_UP) row = (row + 3) % 4;
-    if (b == B_DOWN) row = (row + 1) % 4;
-    if (b == B_LEFT || b == B_RIGHT) { r.part[row] = (uint8_t)((r.part[row] + (b == B_LEFT ? 3 : 1)) % 4); begin(); }
+    if (b == B_B) { nlog("the workshop is closed"); note_roll(); ws_save(); return WS_CLOSE; }
+    if (b == B_UP) row = (row + 4) % 5;
+    if (b == B_DOWN) row = (row + 1) % 5;
+    if ((b == B_LEFT || b == B_RIGHT) && row < 4) { r.part[row] = (uint8_t)((r.part[row] + (b == B_LEFT ? SHOP_PARTS - 1 : 1)) % SHOP_PARTS); begin(); }
+    if ((b == B_LEFT || b == B_RIGHT) && row == 4) {
+        int to = rolls_at + (b == B_LEFT ? -1 : 1);
+        if (to >= 0 && to < rolls_n) { note_roll(); take_roll(to); begin(); }
+    }
     if (b == B_Y) {
         uint8_t was[4];
         memcpy(was, r.part, 4);
-        do for (int i = 0; i < 4; i++) r.part[i] = (uint8_t)roll(4); while (!memcmp(was, r.part, 4));
-        r.seed = roll(0xffffffffu); new_name(); begin();
+        note_roll();
+        int all = kept[0] && kept[1] && kept[2] && kept[3];
+        do for (int i = 0; i < 4; i++) if (!kept[i]) r.part[i] = (uint8_t)roll(SHOP_PARTS); while (!all && !memcmp(was, r.part, 4));
+        r.seed = roll(0xffffffffu); new_name(); add_roll(); begin();
     }
     if (b == B_A) { snprintf(letters, sizeof(letters), "%-8.8s", r.name); pen = 0; naming = 1; }
     pthread_mutex_lock(&lock);
@@ -263,11 +351,12 @@ int ws_press(int b)
         shop_knobs(knob[0], knob[1]);
     }
     if (b == B_X) { if (touching) shop_note(touching, 0); touching = 47 + (int)roll(16); shop_note(touching, 1); }
-    if (b == B_SELECT) shop_press();
+    if (b == B_SELECT && row < 4) kept[row] = !kept[row];
     if (b == B_START) {
         if (button_down) shop_button(button_down - 1, 0);
-        button_down = button_at + 1; button_at = (button_at + 1) % 6; button_until = clock_s() + .7;
-        shop_button(button_down - 1, 1);
+        button_down = 0;
+        if (button_at == 6) { shop_press(); button_at = 0; pressed = clock_s(); }      /* six buttons, then SELECT itself */
+        else { button_down = ++button_at; button_until = clock_s() + .7; shop_button(button_down - 1, 1); }
     }
     pthread_mutex_unlock(&lock);
     return WS_STAY;
@@ -326,14 +415,21 @@ void ws_draw(void)
         g_rect(0, SH - 62, SW, 62, PANEL, 1); mid(SH - 50, T_MID, CREAM, "A make it    Y another name    B back");
         return;
     }
-    for (int i = 0; i < 4; i++) {
-        int y = 308 + i * 84, on = i == row, p = r.part[i];
-        if (on) { g_rect(24, y, SW - 48, 80, PANEL, 1); g_rect(24, y, 8, 80, c, 1); }
-        g_text(48, y + 8, T_SMALL, on ? c : SOFT, 1, SORT[i]);
-        g_text(252, y + 2, T_MID, on ? CREAM : SOFT, 1, PART[i][p].name);
-        g_text(252, y + 42, T_SMALL, SOFT, on ? 1 : .7f, PART[i][p].what);
-        for (int k = 0; k < 4; k++) g_disc(56 + k * 24, y + 58, k == p ? 7 : 4, k == p ? c : SOFT, on ? 1 : .6f);
+    if (now - pressed < .3) { g_ring(62, 150, 46, 3, CREAM, 1); g_ring(SW - 62, 150, 46, 3, CREAM, 1); }
+    /* only the slot you're on says what it is: less to read */
+    for (int i = 0, y = 306; i < 5; i++) {
+        int on = i == row, p = i < 4 ? r.part[i] : 0, h = on ? 92 : 58, ty = on ? y + 6 : y + 10;
+        char s[40];
+        if (on) { g_rect(24, y, SW - 48, h, PANEL, 1); g_rect(24, y, 8, h, c, 1); }
+        g_text(48, ty + 8, T_SMALL, on ? c : SOFT, 1, i < 4 ? SORT[i] : "ROLLS");
+        if (i < 4) snprintf(s, sizeof(s), "%s", PART[i][p].name); else snprintf(s, sizeof(s), "%d of %d", rolls_at + 1, rolls_n);
+        g_text(252, ty, T_MID, on ? CREAM : SOFT, 1, s);
+        if (on) g_text(252, y + 50, T_SMALL, SOFT, 1, i < 4 ? PART[i][p].what : "Left goes back to one you liked");
+        if (i < 4) for (int k = 0; k < SHOP_PARTS; k++) g_disc(SW - 60 - (SHOP_PARTS - 1 - k) * 24, ty + 20, k == p ? 7 : 4, k == p ? c : SOFT, on ? 1 : .6f);
+        if (i < 4 && kept[i]) g_text(SW - 290, ty + 8, T_SMALL, c, 1, "kept");
+        y += h;
     }
-    mid(655, T_SMALL, SOFT, "L1 R1, L2 R2 its knobs    X touch a key    SELECT, START its buttons");
+    if (silent) mid(655, T_SMALL, RED, "The Brick gave me no speaker. Close HATCHERY and open it again.");
+    else mid(655, T_SMALL, SOFT, "X a key    L R knobs    START its buttons    SELECT keep this part");
     g_rect(0, SH - 62, SW, 62, PANEL, 1); mid(SH - 50, T_MID, CREAM, "Y dice      A make it      B back");
 }

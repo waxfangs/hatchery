@@ -3,8 +3,8 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 #include <stdint.h>
-#define SHOP_MAGIC "FIRMSHOP-RECIPE1"        /* raise the number whenever parts change place or meaning */
-#define SHOP_PARTS 4                         /* of each sort */
+#define SHOP_MAGIC "FIRMSHOP-RECIPE2"        /* raise the number whenever parts are added, or change place or meaning */
+#define SHOP_PARTS 6                         /* of each sort */
 #define SHOP_BLOCK 32                        /* samples, 1 ms */
 enum { P_BODY, P_BEHAVIOR, P_HANDS, P_FACE, P_SORTS };
 typedef struct {

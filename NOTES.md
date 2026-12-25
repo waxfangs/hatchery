@@ -34,4 +34,4 @@ One firmware holds every part. Making an instrument copies FIRMSHOP's .bin and o
 its magic), so nothing is compiled and the Brick needs no GitHub for it. The result is an ordinary folder in `firmwares/`, only on that card.
 - A behavior never makes sound and a body never keeps time: they meet in `note[]`, `heat`, `cut`, `bend` and `poke()`.
 - Change what a part number means, or `recipe_t`: raise the number in SHOP_MAGIC. Always raise version.h with engine.c, so both sides change together.
-- `make shoptest FW=firmshop.bin` walks through it; `./stamp` makes one from the command line. GitHub plays 15 combinations in the emulator.
+- `make shoptest FW=firmshop.bin` walks through it; `./stamp` makes one from the command line. GitHub plays 18 combinations in the emulator.

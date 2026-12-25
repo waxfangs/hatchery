@@ -47,7 +47,7 @@ jobs:
         run: |
           make shoptest FW=firmwares/FIRMSHOP/firmshop.bin && rm shoptest && make stamp
           # every part at least twice, the busiest bodies with everything
-          for c in "0 0 3 0" "0 2 1 1" "0 3 2 2" "1 0 1 3" "1 1 2 0" "1 2 3 1" "1 3 0 2" "2 0 2 1" "2 1 3 3" "2 2 0 0" "2 3 1 3" "3 0 0 2" "3 1 1 0" "3 2 2 3" "3 3 3 1"; do
+          for c in "0 0 0 1" "1 1 5 2" "2 2 4 3" "3 3 3 4" "4 4 2 5" "5 5 1 0" "0 2 1 4" "1 3 0 5" "2 4 5 0" "3 5 4 1" "4 0 3 2" "5 1 2 3" "0 4 2 1" "1 5 1 2" "2 0 0 3" "3 1 5 4" "4 2 4 5" "5 3 3 0"; do
             ./stamp firmwares/FIRMSHOP/firmshop.bin $c /tmp/made.bin
             (cd /tmp/kit/tools && python3 -c "from fwcrypt import *; open('/tmp/plain.bin','wb').write(cbc_decrypt(b'-MakeLoveNotWar-', open('/tmp/made.bin','rb').read()))")
             (cd /tmp/kit && /tmp/v/bin/python tools/emu.py /tmp/plain.bin --ms 2600 --cutoff 4095 --resonance 4095 --script \

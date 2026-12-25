@@ -29,6 +29,8 @@ static const uint32_t BG = RGB(0x17120e), PANEL = RGB(0x261d16), CREAM = RGB(0xf
 static const char *root_dir;
 static int screen, at, top, open_ = 1, percent = -1, charging, seen;
 static double last_scan, last_look, last_batt, since;
+static int ours;                    /* made in the workshop: can be reopened, or thrown away */
+static double sure;
 static uint8_t *image;              /* the chosen firmware, checked */
 static char problem[120], chosen[64];
 
@@ -120,7 +122,7 @@ static void look_at_shelf(void)
     forget_thumbs();
     int found = 0;
     for (int i = 0; i < shelf_n; i++) if (!strcmp(shelf[i].dir, was)) { at = i; found = 1; }
-    if (!found) at = 0;
+    if (!found) at = at < shelf_n ? at : shelf_n ? shelf_n - 1 : 0;
 }
 
 static void to_list(void) { screen = S_LIST; since = now_s(); free(image); image = NULL; look_at_shelf(); }
@@ -131,7 +133,9 @@ static void to_info(void)
     screen = S_INFO; since = now_s();
     free(image);
     image = fw_load(&shelf[at], &w);
-    problem[0] = 0;
+    problem[0] = 0; sure = 0;
+    ours = image ? ws_ours(image) : 0;
+    if (ours) { const char *d = strrchr(shelf[at].dir, '/'); if (d && !strcmp(d + 1, "FIRMSHOP")) ours = 2; }     /* the one all the others are made from stays */
     if (!image) snprintf(problem, sizeof(problem), "Can't send this yet: %s.", w);
     snprintf(chosen, sizeof(chosen), "%s", shelf[at].name);
     nlog("looking at %s: %s", chosen, image ? "good to send" : problem);
@@ -169,12 +173,21 @@ void app_press(int b)
     case S_LIST:
         if (b == B_UP && shelf_n) at = (at + shelf_n - 1) % shelf_n;
         if (b == B_DOWN && shelf_n) at = (at + 1) % shelf_n;
+        if (b == B_LEFT && shelf_n) at = at > 3 ? at - 3 : 0;
+        if (b == B_RIGHT && shelf_n) at = at + 3 < shelf_n ? at + 3 : shelf_n - 1;
         if (b == B_A && shelf_n) to_info();
         if (b == B_X) { get_start(root_dir, SHELF_PATH); screen = S_GET; since = now_s(); }      /* (one being stopped is seen out first) */
         if (b == B_Y) { ws_open(root_dir); screen = S_SHOP; }
         if (b == B_B && now_s() - since > .6) open_ = 0;          /* (not from one B too many) */
         break;
     case S_INFO:
+        if (b == B_X && ours == 1) {
+            if (now_s() - sure < 4) { ws_discard(shelf[at].dir); to_list(); } else sure = now_s();
+            break;
+        }
+        if (b == B_B && now_s() - sure < 4) { sure = 0; break; }
+        sure = 0;
+        if (b == B_Y && ours) { ws_reopen(root_dir, image); screen = S_SHOP; break; }
         if (b == B_B) to_list();
         if (b == B_A && image && now_s() - since > .4) send();    /* (not from one A too many) */
         break;
@@ -220,7 +233,7 @@ void app_tick(void)
 
 int app_open(void) { return open_; }
 int app_screen(void) { return screen; }
-int app_repeats(int b) { return screen == S_SHOP && ws_repeats(b); }
+int app_repeats(int b) { return screen == S_SHOP ? ws_repeats(b) : screen == S_LIST && (b == B_UP || b == B_DOWN); }
 
 /* ---------- drawing ---------- */
 static void draw_list(void)
@@ -264,7 +277,7 @@ static void draw_info(void)
         g_disc((SW - w) / 2 - 20, 678, 7, seen ? GREEN : RED, 1);
         centre(664, T_SMALL, seen ? GREEN : RED, s);
     }
-    footer(image ? "A SEND     B back" : "B back");
+    footer(now_s() - sure < 4 ? "X again: throw it away     B keep it" : ours == 1 ? "A SEND   Y change   X throw away   B back" : ours ? "A SEND     Y workshop     B back" : image ? "A SEND     B back" : "B back");
 }
 
 typedef struct { const char *head, *sub; int steps; } Ending;

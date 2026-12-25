@@ -18,8 +18,10 @@ New ones over Wi-Fi
 
 FIRMSHOP, the workshop
   Up and down choose a slot, left and right change the part. You hear it straight away. Y throws the dice.
-  L1 R1 and L2 R2 are the instrument's two knobs, X touches a key, SELECT presses its SELECT, START its six buttons in turn.
-  A names it (D-pad picks letters) and makes it. It joins the list as a real firmware: press A to send it to the JT.
+  SELECT keeps the part you're on, so the dice leave it alone. ROLLS, at the bottom, goes back through earlier throws.
+  L1 R1 and L2 R2 are the instrument's two knobs, X touches a key, START presses its buttons in turn, then its SELECT.
+  A names it (D-pad picks letters) and makes it. It joins the list as a real firmware: press A to send it to the JT,
+  Y to change it (that makes a second one), X twice to throw it away. The bench is as you left it next time.
 
 If it stops partway
   That's fixable. Switch the JT off, hold OSC + SETTINGS, switch it on, and send again.

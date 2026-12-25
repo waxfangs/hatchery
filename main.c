@@ -54,10 +54,11 @@ static void listen(int on)
     if (!on) { if (speaker) { SDL_CloseAudioDevice(speaker); speaker = 0; } tried = 0; return; }
     if (speaker || tried) return;
     tried = 1;
-    if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO)) { nlog("sound: %s", SDL_GetError()); return; }
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO)) { nlog("sound: %s", SDL_GetError()); ws_silent(1); return; }
     SDL_AudioSpec want = { .freq = 32000, .format = AUDIO_S16SYS, .channels = 1, .samples = 1024, .callback = sound }, got;
     speaker = SDL_OpenAudioDevice(NULL, 0, &want, &got, 0);
     nlog("sound: %s", speaker ? SDL_GetCurrentAudioDriver() : SDL_GetError());
+    ws_silent(!speaker);
     if (speaker) SDL_PauseAudioDevice(speaker, 0);
 }
 
@@ -115,6 +116,7 @@ int main(void)
         SDL_Delay(40);
     }
     listen(0);
+    if (app_screen() == S_SHOP) ws_save();
     nlog("closed");
     nlog_close();
     SDL_Quit();
