@@ -28,6 +28,21 @@ jobs:
             python3 tools/fwpack.py build sdk/build/$a/$a.bin "$GITHUB_WORKSPACE/firmwares/$N/$a.bin"
             /tmp/v/bin/python tools/emu.py sdk/build/$a/$a.bin --ms 600 | tail -24
           done
+      - name: Our own, built from source/ and played in the kit's emulator
+        run: |
+          for d in source/*/; do
+            N=$(basename "$d"); a=$(echo $N | tr A-Z a-z); echo "######## $N"
+            mkdir -p /tmp/kit/sdk/examples/$a && cp "$d"* /tmp/kit/sdk/examples/$a/
+            make -C /tmp/kit/sdk APP=$a build/$a/$a.bin 2>&1 | grep -E "warning|rror|text|$a.elf" || true
+            (cd /tmp/kit && python3 tools/fwpack.py build sdk/build/$a/$a.bin "$GITHUB_WORKSPACE/firmwares/$N/$a.bin")
+            # four notes, both knobs up, then down through every depth, a startle and a button: no crash, no reset, CPU to spare
+            (cd /tmp/kit && /tmp/v/bin/python tools/emu.py sdk/build/$a/$a.bin --ms 5200 --cutoff 4095 --resonance 4095 --script \
+              "200 key=3; 300 key=; 400 key=7; 500 key=; 600 key=10; 700 key=; 800 key=14; 900 key=; 2200 shot; 2300 enc+24; 2700 enc+24; 3100 enc+24; 3500 enc+24; 3900 enc+24; 4300 enc+24; 4600 +select; 4700 -select; 4900 tap=osc") > /tmp/emu.txt
+            cat /tmp/emu.txt
+            ! grep -E "FAULT|reset requested" /tmp/emu.txt
+            grep -q "^DAC: " /tmp/emu.txt
+            test "$(sed -n 's/.*available (\([0-9]*\) %.*/\1/p' /tmp/emu.txt)" -le 60
+          done
       - name: Are the firmwares good?
         run: |
           make send usbjt

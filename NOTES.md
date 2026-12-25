@@ -23,3 +23,6 @@ pretend JT). GitHub runs both, builds DRONE from the kit, and packs the zip.
 1. New folder in `firmwares/`: one .bin (keep its name the same in later versions), a picture, about.txt. Letters, numbers, spaces, `. _ -` only.
 2. Push to main. GitHub checks it, and puts it on the `shelf` branch (tools/shelf.sh). The Brick gets it with X, up to 5 minutes later.
 A new app version: raise version.h too, or Bricks won't fetch it. launch.sh swaps it in, and swaps back if it doesn't run for 2 seconds.
+
+Our own firmwares can also live as code: `source/NAME/main.c` plus `firmwares/NAME/` with only the picture and about.txt. GitHub builds the .bin
+with the kit, plays it in the emulator, and stops before the shelf if it crashes or uses over 60 % of the chip. TIDEPOOL works this way.

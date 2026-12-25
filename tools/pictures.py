@@ -127,6 +127,28 @@ for k in range(16):
     for q in (-1, 1): line(l, [(x+q*amp*math.sin(math.pi*y/480)*math.cos(y/480*math.pi*2*(1+k % 3)), y) for y in range(0, 482, 4)], rgb('ffd9a0', .5+.5*(amp > 2)), 1.2+(15-k)*.13)
 save(folder('STRUM'), lit(im, l, 9, .9))
 
+# TIDEPOOL: a pool, and in it a pool, and in it a pool
+im = np.ascontiguousarray(np.broadcast_to(col('3a3c46'), xx.shape+(3,))*(.72+.5*noise(9)*noise(40))[..., None]).astype(np.float32)
+r2 = np.random.default_rng(12); th = np.arctan2((yy-240)*1.22, xx-320); rad = np.hypot(xx-320, (yy-240)*1.22)
+def edge(R, p): return R*(1+.055*np.sin(3*th+p)+.04*np.sin(5*th-2*p)+.02*np.sin(11*th+p*3))
+l = np.zeros_like(im)
+for i, (R, a, b) in enumerate(((292, 'a9f0dc', '4fc3b4'), (222, '35a79c', '1c7f7c'), (160, '1a6a7c', '144a68'), (106, '25306e', '1a1d4a'), (62, '120e26', '0a0818'), (27, 'c8fff0', '6fdcc8'))):
+    q = edge(R, i*1.7+.6); d = rad-q
+    im *= (1-.5*np.exp(-np.clip(d, 0, None)/9)*(d > 0))[..., None]
+    im = lerp(im, lerp(np.broadcast_to(col(a), xx.shape+(3,)), col(b), np.clip(1-rad/R, 0, 1)**.7), np.clip(-d/1.2+.5, 0, 1))
+    im = lerp(im, col('f2fff8'), .55*np.exp(-(((d+3)/1.8)**2))*np.clip(.45-.8*np.sin(th+.8), 0, 1))
+im = np.ascontiguousarray(im)
+for i, (R, n, c) in enumerate(((255, 22, 'f4fff6'), (190, 26, 'c8fff0'), (133, 34, '9fe6ff'), (84, 60, 'b9b4ff'))):
+    for _ in range(n):
+        a, k = r2.uniform(0, 6.283), R+r2.uniform(-16, 16)-i*2; x, y = 320+k*math.cos(a), 240+k*math.sin(a)/1.22; s = (6, 4.4, 2.8, 1.4)[i]*r2.uniform(.5, 1.2)
+        if r2.random() < .35 and i < 3: cv2.ellipse(l, P(x, y), (int(s*1.7*S), int(s*S)), r2.uniform(0, 180), 30, 330, rgb(c, .8), max(1, int((1.8-.4*i)*S)), cv2.LINE_AA)
+        else: cv2.circle(l, P(x, y), int(s*.7*S), rgb(c, .75), -1 if i > 1 else 2*S, cv2.LINE_AA)
+def star(x, y, r, a, c, c2):
+    o = [(x+(r if j % 2 == 0 else r*.42)*math.cos(a+j*math.pi/5), y+(r if j % 2 == 0 else r*.42)*math.sin(a+j*math.pi/5)) for j in range(10)]
+    for pts, cc in ((o, c), *[([o[j], o[(j+1) % 10], (x, y)], c2) for j in range(0, 10, 2)]): cv2.fillPoly(im, [np.array([P(*q) for q in pts], np.int32)], rgb(cc), cv2.LINE_AA)
+star(566, 92, 52, .3, 'ff7a5c', 'd9573d'); star(168, 330, 17, 1., 'ff9a6c', 'e0654a'); star(402, 172, 7, .5, 'ff9a6c', 'e0654a')
+save(folder('TIDEPOOL'), lit(im, l, 5, .5))
+
 # the icon: an egg, lit from inside, with a crack
 def icon(n, out):
     k = 8; N = n*k; y, x = np.mgrid[0:N, 0:N].astype(np.float32)/N
