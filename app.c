@@ -5,6 +5,7 @@
 #include "app.h"
 #include "battery.h"
 #include "fw.h"
+#include "get.h"
 #include "gfx.h"
 #include "jt.h"
 #include "log.h"
@@ -168,11 +169,19 @@ void app_press(int b)
         if (b == B_UP && shelf_n) at = (at + shelf_n - 1) % shelf_n;
         if (b == B_DOWN && shelf_n) at = (at + 1) % shelf_n;
         if (b == B_A && shelf_n) to_info();
+        if (b == B_X) { get_start(root_dir, SHELF_PATH); screen = S_GET; since = now_s(); }      /* (one being stopped is seen out first) */
         if (b == B_B && now_s() - since > .6) open_ = 0;          /* (not from one B too many) */
         break;
     case S_INFO:
         if (b == B_B) to_list();
         if (b == B_A && image && now_s() - since > .4) send();    /* (not from one A too many) */
+        break;
+    case S_GET:
+        if (get_phase() != G_DONE) { if (b == B_B) { get_stop(); to_list(); } }
+        else if (now_s() - since > .4) {
+            if (b == B_A && get_got()->result != G_OK) { if (get_start(root_dir, SHELF_PATH)) since = now_s(); }
+            else if (b == B_A || b == B_B) to_list();
+        }
         break;
     case S_SEND:
         if (jt_busy()) { if (b == B_B) jt_cancel(); break; }      /* ignored by itself once erasing has begun */
@@ -191,6 +200,7 @@ void app_tick(void)
     if (screen == S_LIST && t - last_scan > 2) look_at_shelf();
     if (screen != S_SEND && t - last_batt > 10) { last_batt = t; battery_read(&percent, &charging); }
     if (screen == S_INFO && t - last_look > 1) { last_look = t; seen = jt_look(); }
+    if (screen == S_GET) { static int was; if (was != G_DONE && get_phase() == G_DONE) since = t; was = get_phase(); }
     if (screen == S_SEND && was_busy && !jt_busy()) { since = t; if (jt_result() == R_CANCELLED) to_info(); }
     was_busy = jt_busy();
 }
@@ -206,7 +216,7 @@ static void draw_list(void)
     if (percent >= 0) { snprintf(s, sizeof(s), "battery %d%%", percent); g_text(SW - 36 - g_text_w(T_SMALL, s), 40, T_SMALL, percent < LOW && !charging ? RED : SOFT, 1, s); }
     if (!shelf_n) {
         centre(330, T_MID, CREAM, "No firmwares on the card.");
-        centre(376, T_SMALL, SOFT, "They go in Apps/HATCHERY/firmwares, one folder each.");
+        centre(376, T_SMALL, SOFT, "Press X to get some over Wi-Fi.");
     }
     if (at < top) top = at;
     if (at > top + 2) top = at - 2;
@@ -223,7 +233,7 @@ static void draw_list(void)
     }
     /* more above or below */
     if (shelf_n > 3) g_rect(SW - 10, 100 + 600 * top / shelf_n, 4, 600 * 3 / shelf_n, GLOW, .7f);
-    footer("A open     B close");
+    footer(shelf_n ? "A open    X get new ones    B close" : "X get new ones    B close");
 }
 
 static void draw_info(void)
@@ -299,8 +309,43 @@ static void draw_send(void)
     footer(p >= J_ERASE ? "Don't unplug or switch anything off" : "B stop");
 }
 
+static void draw_get(void)
+{
+    const Got *g = get_got();
+    int p = get_phase();
+    char s[300];
+    if (p != G_DONE) {
+        centre(300, T_BIG, CREAM, p == G_FETCHING ? "Bringing them in" : "Looking for new ones");
+        g_rect(112, 420, 800, 40, PANEL, 1);
+        int w = 792 * get_percent() / 100;
+        if (w) g_rect(116, 424, w, 32, GLOW, 1);
+        footer("B stop");
+        return;
+    }
+    if (g->result != G_OK) {
+        static const char *HEAD[] = { "", "Not online", "GitHub isn't answering", "Something came in damaged", "The card won't take it", "Stopped" };
+        static const char *SUB[] = { "", "Is Wi-Fi on in the Brick's settings, and connected?", "Try again in a minute.", "I threw it away. Try again.", "Is the SD card full?", "" };
+        int f = g_text_w(T_BIG, HEAD[g->result]) < SW - 40 ? T_BIG : T_MID;
+        centre(260, f, RED, HEAD[g->result]);
+        wrap(-1, 370, SW - 100, T_MID, CREAM, SUB[g->result], 2);
+        if (g->names[0]) { snprintf(s, sizeof(s), "These did arrive: %s", g->names); wrap(-1, 480, SW - 100, T_MID, SOFT, s, 3); }
+        footer("A try again     B back to the list");
+        return;
+    }
+    int n = g->fresh + g->better;
+    if (g->fresh && g->better) snprintf(s, sizeof(s), "%d new, %d updated", g->fresh, g->better);
+    else if (n) snprintf(s, sizeof(s), g->fresh ? "%d new" : "%d updated", n);
+    else snprintf(s, sizeof(s), g->app ? "HATCHERY has grown" : "Nothing new yet");
+    centre(220, T_BIG, n || g->app ? GREEN : CREAM, s);
+    int y = 330;
+    if (n) y = wrap(-1, y, SW - 100, T_MID, CREAM, g->names, 4) + 24;
+    else if (!g->app) wrap(-1, y, SW - 100, T_MID, SOFT, "You have everything there is.", 1);
+    if (g->app) { snprintf(s, sizeof(s), "HATCHERY %s is here too. Close the app and open it again.", g->version); wrap(-1, y, SW - 100, T_MID, GLOW, s, 2); }
+    footer("A back to the list");
+}
+
 void app_draw(void)
 {
     g_fill(BG);
-    if (screen == S_LIST) draw_list(); else if (screen == S_INFO) draw_info(); else draw_send();
+    if (screen == S_LIST) draw_list(); else if (screen == S_INFO) draw_info(); else if (screen == S_GET) draw_get(); else draw_send();
 }

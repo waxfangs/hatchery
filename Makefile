@@ -6,16 +6,22 @@ ifeq ($(shell uname -m),aarch64)
 CFLAGS += -mcpu=cortex-a53
 endif
 
-CORE = app.c jt.c fw.c power.c battery.c gfx.c log.c
+CORE = app.c jt.c fw.c power.c battery.c gfx.c log.c get.c sha.c
+# Wi-Fi: Mbed TLS goes inside the app (make TLS=1)
+ifdef TLS
+CFLAGS += -DWITH_TLS
+TLSLIB  = -Wl,-Bstatic -lmbedtls -lmbedx509 -lmbedcrypto -Wl,-Bdynamic
+endif
 HDR  = $(wildcard *.h)
 
-hatchery: main.c $(CORE) $(HDR)
-> $(CC) $(CFLAGS) $(shell sdl2-config --cflags) -o $@ main.c $(CORE) $(shell sdl2-config --libs) -lpthread -lm
+hatchery: main.c net.c $(CORE) $(HDR)
+> $(CC) $(CFLAGS) $(shell sdl2-config --cflags) -o $@ main.c net.c $(CORE) $(shell sdl2-config --libs) $(TLSLIB) -lpthread -lm
 
 # the Brick Pro's own system: copy the Apps folder onto the SD card
 trimui: hatchery
 > rm -rf dist && mkdir -p dist/Apps/HATCHERY
 > cp -r hatchery README.txt firmwares licenses trimui/launch.sh trimui/config.json trimui/icon.png dist/Apps/HATCHERY/
+> cp /etc/ssl/certs/ca-certificates.crt dist/Apps/HATCHERY/certs.pem
 > chmod +x dist/Apps/HATCHERY/hatchery dist/Apps/HATCHERY/launch.sh
 
 # PC-only: the whole app on a pretend Brick with a pretend JT, both ways in, and everything that can go wrong
@@ -23,14 +29,18 @@ PRETEND = -DROOT='"/tmp/hatchery-brick"' -DT_WAKE=2.0 -DT_TTY=.5 -DT_REPLY=.5 -D
 test: test/brick.c test/jtsim.c test/jtsim.h $(CORE) $(HDR)
 > $(CC) -g -O1 -fsanitize=address,undefined -Wall -Wextra -std=gnu11 -D_GNU_SOURCE $(PRETEND) -o brick test/brick.c test/jtsim.c $(CORE) -lpthread -lm
 > mkdir -p shots && ./brick firmwares/UNDERGLOW/underglow.bin shots
+> sh test/launch.sh
 
 # PC-only: the pieces for test/real-linux.sh
 send: test/send.c jt.c fw.c power.c log.c $(HDR)
 > $(CC) $(CFLAGS) -o $@ test/send.c jt.c fw.c power.c log.c -lpthread
+# gets everything from the real shelf: ./getall folder /waxfangs/hatchery/shelf
+getall: test/getall.c get.c net.c sha.c fw.c log.c $(HDR)
+> $(CC) $(CFLAGS) -o $@ test/getall.c get.c net.c sha.c fw.c log.c $(TLSLIB) -lpthread
 usbjt: test/usbjt.c test/jtsim.c test/jtsim.h fw.c log.c $(HDR)
 > $(CC) $(CFLAGS) -o $@ test/usbjt.c test/jtsim.c fw.c log.c
 
 clean:
-> rm -rf hatchery dist brick send usbjt shots
+> rm -rf hatchery dist brick send usbjt getall shots
 
 .PHONY: trimui test clean

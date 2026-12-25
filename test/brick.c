@@ -17,6 +17,8 @@
 #include <linux/usbdevice_fs.h>
 #include "../app.h"
 #include "../fw.h"
+#include "../get.h"
+#include "../net.h"
 #include "../gfx.h"
 #include "../jt.h"
 #include "../log.h"
@@ -154,6 +156,26 @@ int __wrap_ioctl(int fd, unsigned long req, ...)
     }
 }
 
+/* the internet: a folder. tools/shelf.sh fills it, just as on GitHub */
+static int net_off, net_slow, net_break;      /* net_break: this many files arrive, then one is damaged */
+int net_get(const char *host, const char *path, unsigned char **out, long *n, long max, atomic_long *count, atomic_int *stop)
+{
+    char p[500];
+    *out = NULL; *n = 0;
+    if (strcmp(host, SHELF_HOST) || strncmp(path, SHELF_PATH, strlen(SHELF_PATH))) return N_SITE;
+    for (int i = 0; i < net_slow; i++) { nap(.01); if (*stop) return N_STOPPED; }
+    if (net_off == 1) return N_OFFLINE;
+    snprintf(p, sizeof(p), ROOT "/web%s", path + strlen(SHELF_PATH));
+    FILE *f = fopen(p, "rb");
+    if (!f) return N_SITE;
+    unsigned char *b = malloc((size_t)max + 1);
+    *n = (long)fread(b, 1, (size_t)max, f); b[*n] = 0; fclose(f);
+    if (strstr(path, "/files/") && net_break && !--net_break) b[*n / 2] ^= 4;
+    if (count) *count += *n;
+    *out = b;
+    return N_OK;
+}
+
 /* ---------- pressing the app's buttons ---------- */
 static const char *shots;
 static void shot(const char *name)
@@ -178,6 +200,48 @@ static void go_to(const char *name)     /* from the list to a firmware's info */
 }
 static int finish(void) { double t = now_s(); while (jt_busy() && now_s() - t < 60) { app_tick(); app_draw(); nap(.01); } pass(.45); return jt_result(); }
 static int send_it(void) { app_press(B_A); OK(app_screen() == S_SEND); return finish(); }
+
+static int get_it(void) { app_press(B_X); OK(app_screen() == S_GET); double t = now_s(); while (get_phase() != G_DONE && now_s() - t < 30) { app_tick(); app_draw(); nap(.005); } pass(.45); return get_got()->result; }
+static int is_there(const char *f) { char p[400]; snprintf(p, sizeof(p), ROOT "/firmwares/%s", f); return !access(p, F_OK); }
+static const char *CWD_NEW = "hatchery.new";
+
+static void over_wifi(const char *fw)
+{
+    printf("\n===== NEW ONES OVER WI-FI =====\n");
+    #define SHELF(v) sh("sh tools/shelf.sh " ROOT "/online " ROOT "/online-app " v " " ROOT "/web")
+    #define HOME() do { while (app_screen() != S_LIST) { app_press(B_B); pass(.45); } } while (0)
+    unlink(CWD_NEW);
+    sh("cp -r " ROOT "/firmwares " ROOT "/keep; rm -rf " ROOT "/firmwares/*; mkdir -p " ROOT "/online; cp -r firmwares/UNDERGLOW firmwares/STOCK " ROOT "/online/; echo app one > " ROOT "/online-app");
+    SHELF("1.0");
+    app_start(ROOT "/firmwares"); OK(shelf_n == 0); shot("a-empty");
+    OK(get_it() == G_OK); OK(get_got()->fresh == 2 && !get_got()->better && !get_got()->app); shot("b-got"); HOME();
+    OK(shelf_n == 2); OK(is_there("UNDERGLOW/underglow.bin") && is_there("UNDERGLOW/about.txt") && is_there("UNDERGLOW/picture.png")); OK(!is_there(".incoming"));
+    printf("\n## nothing new\n");
+    OK(get_it() == G_OK); OK(!get_got()->fresh && !get_got()->better && !get_got()->app); shot("c-nothing"); HOME();
+    printf("\n## one new, one changed, and the owner's own things are left alone\n");
+    sh("cp '%s' " ROOT "/firmwares/STOCK/JT-stock.bin; mkdir " ROOT "/firmwares/MINE; echo Mine > " ROOT "/firmwares/MINE/about.txt; cp -r " ROOT "/online/UNDERGLOW " ROOT "/online/'MOTH 2'; echo 'Better words' > " ROOT "/online/UNDERGLOW/about.txt; echo app two > " ROOT "/online-app", fw);
+    SHELF("9.10");
+    OK(get_it() == G_OK); OK(get_got()->fresh == 1 && get_got()->better == 1 && get_got()->app); shot("d-got-app"); HOME();
+    OK(is_there("MOTH 2/underglow.bin") && is_there("MINE/about.txt") && is_there("STOCK/JT-stock.bin")); OK(shelf_n == 4);
+    int w = 0; for (int i = 0; i < shelf_n; i++) if (!strcmp(shelf[i].name, "Better words")) w = 1;
+    OK(w); OK(!access(CWD_NEW, F_OK)); OK(!system("cmp -s hatchery.new " ROOT "/online-app"));
+    OK(get_it() == G_OK); OK(!get_got()->fresh && !get_got()->better && get_got()->app); shot("e-app-only"); HOME();    /* still waiting to be opened: not fetched again */
+    unlink(CWD_NEW);
+    printf("\n## no Wi-Fi, no site, damaged on the way, stopped\n");
+    sh("cp -r " ROOT "/online/UNDERGLOW " ROOT "/online/WISP"); SHELF("1.0");
+    net_off = 1; OK(get_it() == G_OFFLINE); shot("f-offline"); HOME(); net_off = 0;
+    sh("mv " ROOT "/web " ROOT "/web2"); OK(get_it() == G_SITE); HOME(); sh("mv " ROOT "/web2 " ROOT "/web");
+    for (int k = 1; k <= 3; k++) { net_break = k; OK(get_it() == G_DAMAGED); HOME(); OK(!is_there("WISP") && !is_there(".incoming")); }
+    net_slow = 30; app_press(B_X); pass(.45); shot("g-bringing"); app_press(B_B); OK(app_screen() == S_LIST); pass(.8); OK(!is_there("WISP") && !is_there(".incoming")); net_slow = 0;
+    printf("\n## an index that's up to no good\n");
+    sh("cp " ROOT "/web/index.txt " ROOT "/web/good; S=$(ls " ROOT "/web/files | head -1); Z=$(stat -c %%s " ROOT "/web/files/$S); for w in ../evil.txt /tmp/evil.txt .x/evil.txt A/../../evil.txt A/B/evil.txt A/run.sh 'A/x;y.txt' A/.txt; do echo \"file $Z $S $w\"; done >> " ROOT "/web/index.txt; echo 'file 98304 0000 A/a.bin' >> " ROOT "/web/index.txt");
+    OK(get_it() == G_OK); OK(get_got()->fresh == 1); HOME(); OK(is_there("WISP/underglow.bin") && !is_there("A") && access(ROOT "/evil.txt", F_OK) && access("/tmp/evil.txt", F_OK));
+    sh("echo '<html>Please sign in to this Wi-Fi</html>' > " ROOT "/web/index.txt"); OK(get_it() == G_SITE); HOME();
+    printf("\n## a firmware that's broken at the source, and Behringer's file by mistake\n");
+    sh("mkdir " ROOT "/online/BROKEN; head -c 98304 /dev/urandom > " ROOT "/online/BROKEN/b.bin"); SHELF("1.0"); OK(get_it() == G_DAMAGED); HOME(); OK(!is_there("BROKEN")); sh("rm -r " ROOT "/online/BROKEN");
+    sh("cp '%s' " ROOT "/online/STOCK/x.bin; sh tools/shelf.sh " ROOT "/online " ROOT "/online-app 1.0 " ROOT "/web 2>/dev/null && touch " ROOT "/oops", fw); OK(access(ROOT "/oops", F_OK));
+    sh("rm -rf " ROOT "/firmwares; mv " ROOT "/keep " ROOT "/firmwares");
+}
 
 static uint8_t *plain_of(const uint8_t *img) { static uint8_t p[FW_SIZE]; uint32_t c[2] = { FW_IV[0], FW_IV[1] }; fw_decrypt(img, p, FW_SIZE, c); return p; }
 static uint8_t img[FW_SIZE + 1];
@@ -289,6 +353,8 @@ int main(int c, char **v)
 
     printf("\n## stay_awake was already there: leave it there\n");
     put("/tmp/stay_awake", "1\n"); go_to("PRETEND"); OK(send_it() == R_OK_BACK); OK(!access(ROOT "/tmp/stay_awake", F_OK)); sh("rm " ROOT "/tmp/stay_awake");
+
+    over_wifi(v[1]);
 
     serial = 1; both_ways();
     serial = 0; both_ways();

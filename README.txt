@@ -8,12 +8,17 @@ Plug in
 Buttons
   D-pad   up and down the list
   A       open a firmware, then send it
+  X       get new firmwares over Wi-Fi (on the list)
   B       back (does nothing while a firmware is going across)
+
+New ones over Wi-Fi
+  X fetches whatever is new on github.com/waxfangs/hatchery, and new versions of this app too (close it and open it
+  again to change over). It only looks when you press X. Folders you made yourself are never touched.
 
 If it stops partway
   That's fixable. Switch the JT off, hold OSC + SETTINGS, switch it on, and send again.
 
-Adding a firmware
+Adding a firmware by hand
   Make a new folder in Apps/HATCHERY/firmwares and put these in it:
     the firmware    any name ending in .bin (just one)
     a picture       .png or .jpg

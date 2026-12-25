@@ -4,6 +4,9 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR" || exit 1
 export LD_LIBRARY_PATH="$DIR/lib:/usr/trimui/lib:/usr/lib:$LD_LIBRARY_PATH"
 export HOME="$DIR"
+# a new HATCHERY came in over Wi-Fi? Put it in place. If it never got going last time, go back to the old one.
+if [ -f trying ] && [ -f hatchery.old ]; then mv -f hatchery.old hatchery; rm -f trying hatchery.new; echo "$(date) the new version wouldn't run, went back" >> update-log.txt
+elif [ -f hatchery.new ]; then cp -f hatchery hatchery.old && sync && : > trying && mv -f hatchery.new hatchery && sync; fi
 chmod +x ./hatchery 2>/dev/null
 for l in hatchery-log launch-log; do [ -f $l.txt ] && mv -f $l.txt $l-last-time.txt; done
 # the driver for USB serial ports, if this system keeps it as a separate file

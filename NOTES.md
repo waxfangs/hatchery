@@ -6,6 +6,7 @@
 | app.c | the three screens. No SDL, so test/brick.c can press its buttons |
 | jt.c | everything said to the synth: finding it, update mode, the serial or direct USB way in, erase, write, start |
 | fw.c | is a file safe to send (same checks as the kit's flash.py), and the folders on the card |
+| get.c, net.c, sha.c | X: new firmwares and new app versions from the `shelf` branch, https with Mbed TLS built in (from WAND) |
 | power.c | keeps the Brick awake while sending |
 | gfx.c, fonts.h, battery.c | from WAND |
 
@@ -17,3 +18,8 @@ Rules that matter
 
 Tests: `make test` (pretend Brick and JT, every screen in shots/). `test/real-linux.sh` (root; the kernel's own USB drivers against a
 pretend JT). GitHub runs both, builds DRONE from the kit, and packs the zip.
+
+## Putting out a new firmware
+1. New folder in `firmwares/`: one .bin (keep its name the same in later versions), a picture, about.txt. Letters, numbers, spaces, `. _ -` only.
+2. Push to main. GitHub checks it, and puts it on the `shelf` branch (tools/shelf.sh). The Brick gets it with X, up to 5 minutes later.
+A new app version: raise version.h too, or Bricks won't fetch it. launch.sh swaps it in, and swaps back if it doesn't run for 2 seconds.
